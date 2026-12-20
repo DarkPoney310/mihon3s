@@ -121,6 +121,26 @@ class SyncMergeTest {
     }
 
     @Test
+    fun `cleared history stays cleared and later reading is kept`() {
+        val cleared = chapter(historyClearedUntil = 20)
+
+        mergeChapter(cleared, chapter(history = HistorySyncState(readAt = 20, readDurationMs = 1))).history shouldBe
+            null
+        mergeChapter(cleared, chapter(history = HistorySyncState(readAt = 21, readDurationMs = 1))).history shouldBe
+            HistorySyncState(readAt = 21, readDurationMs = 1)
+    }
+
+    @Test
+    fun `a removed track stays removed until it is linked again`() {
+        val removed = manga().copy(tracks = mapOf(1L to Stamped(null, Stamp(2, "a"))))
+        val older = manga().copy(tracks = mapOf(1L to Stamped(track(), Stamp(1, "b"))))
+        val newer = manga().copy(tracks = mapOf(1L to Stamped(track(), Stamp(3, "b"))))
+
+        SyncMerge.manga(removed, older).tracks shouldBe removed.tracks
+        SyncMerge.manga(removed, newer).tracks shouldBe newer.tracks
+    }
+
+    @Test
     fun `chapters and tracks known only on one side are kept`() {
         val local = manga().copy(
             chapters = mapOf("/1" to chapter(read = Stamped(true, Stamp(1, "a")))),
@@ -230,6 +250,7 @@ class SyncMergeTest {
         bookmark: Stamped<Boolean>? = null,
         lastPageRead: Stamped<Int>? = null,
         history: HistorySyncState? = null,
+        historyClearedUntil: Long? = null,
     ) = ChapterSyncState(
         name = "Chapter 1",
         number = "1",
@@ -238,6 +259,7 @@ class SyncMergeTest {
         bookmark = bookmark,
         lastPageRead = lastPageRead,
         history = history,
+        historyClearedUntil = historyClearedUntil,
     )
 
     private fun track(status: Long = 1, lastChapterRead: Double = 0.0) = TrackSyncState(
@@ -266,7 +288,14 @@ class SyncMergeTest {
             user = stamped { MangaUserFields(notes = "$it", readerFlags = it, chapterFlags = it) },
             excludedScanlators = stamped { setOf("$it") },
             tracks = (1L..3L).filter { random.nextBoolean() }
-                .associateWith { stamped { seed -> track(status = seed, lastChapterRead = seed % 5.0) } },
+                .associateWith {
+                    stamped { seed ->
+                        track(status = seed, lastChapterRead = seed % 5.0).takeIf {
+                            seed % 7 !=
+                                0L
+                        }
+                    }
+                },
             chapters = (1..5).filter { random.nextBoolean() }.associate {
                 "/$it" to ChapterSyncState(
                     name = "Chapter ${random.nextInt(3)}",
@@ -276,6 +305,7 @@ class SyncMergeTest {
                     bookmark = maybe { stamped { seed -> seed % 3 == 0L } },
                     lastPageRead = maybe { stamped { seed -> seed.toInt() } },
                     history = maybe { HistorySyncState(random.nextLong(10), random.nextLong(10)) },
+                    historyClearedUntil = random.nextLong(10).takeIf { random.nextInt(4) == 0 },
                 )
             },
         )

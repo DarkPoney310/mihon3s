@@ -69,8 +69,12 @@ class SyncCodecTest {
             bookmark = Stamped(true, Stamp(7_000, "b")),
             lastPageRead = Stamped(0, Stamp(7_001, "a")),
             history = HistorySyncState(readAt = 3, readDurationMs = 0),
+            historyClearedUntil = 2,
         )
-        val mixed = manga.copy(chapters = mapOf("/1" to chapter))
+        val mixed = manga.copy(
+            chapters = mapOf("/1" to chapter),
+            tracks = mapOf(1L to Stamped(null, Stamp(7_002, "b"))),
+        )
 
         SyncCodec.decodeManga(SyncCodec.encode(mixed)) shouldBe mixed
     }
@@ -80,6 +84,7 @@ class SyncCodecTest {
         SyncCodec.mangaKey(1, "/a") shouldBe SyncCodec.mangaKey(1, "/a")
         SyncCodec.mangaKey(1, "/a") shouldNotBe SyncCodec.mangaKey(2, "/a")
         SyncCodec.mangaKey(1, "2/a") shouldNotBe SyncCodec.mangaKey(12, "/a")
+        SyncCodec.parseMangaKey(SyncCodec.mangaKey(-1, "https://a:80/b")) shouldBe (-1L to "https://a:80/b")
     }
 
     @Test

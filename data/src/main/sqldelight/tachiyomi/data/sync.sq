@@ -39,7 +39,7 @@ CREATE TABLE sync_chapter(
     bookmark_by INTEGER NOT NULL DEFAULT 0,
     last_page_read_at INTEGER,
     last_page_read_by INTEGER NOT NULL DEFAULT 0,
-    history_cleared_at INTEGER,
+    history_cleared_until INTEGER,
     FOREIGN KEY(chapter_id) REFERENCES chapter (id)
     ON DELETE CASCADE
 );
@@ -314,11 +314,11 @@ BEGIN
     UPDATE sync_state
     SET clock = max(clock + 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
 
-    INSERT INTO sync_chapter(chapter_id, history_cleared_at)
-    SELECT new.chapter_id, clock
+    INSERT INTO sync_chapter(chapter_id, history_cleared_until)
+    SELECT new.chapter_id, old.read_at
     FROM sync_state
     WHERE new.read_at IS NULL
-    ON CONFLICT(chapter_id) DO UPDATE SET history_cleared_at = excluded.history_cleared_at;
+    ON CONFLICT(chapter_id) DO UPDATE SET history_cleared_until = excluded.history_cleared_until;
 
     INSERT INTO sync_dirty(entity, local_id, changed_at)
     VALUES ('MANGA', new.manga_id, (SELECT clock FROM sync_state))
@@ -334,9 +334,9 @@ BEGIN
     UPDATE sync_state
     SET clock = max(clock + 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
 
-    INSERT INTO sync_chapter(chapter_id, history_cleared_at)
-    VALUES (old.chapter_id, (SELECT clock FROM sync_state))
-    ON CONFLICT(chapter_id) DO UPDATE SET history_cleared_at = excluded.history_cleared_at;
+    INSERT INTO sync_chapter(chapter_id, history_cleared_until)
+    VALUES (old.chapter_id, old.read_at)
+    ON CONFLICT(chapter_id) DO UPDATE SET history_cleared_until = excluded.history_cleared_until;
 
     INSERT INTO sync_dirty(entity, local_id, changed_at)
     VALUES ('MANGA', old.manga_id, (SELECT clock FROM sync_state))
@@ -535,15 +535,20 @@ setApplying:
 UPDATE sync_state
 SET applying = :applying;
 
-getDeviceId:
-SELECT device_id
-FROM sync_device
-WHERE id = 0;
+getDevices:
+SELECT id, device_id
+FROM sync_device;
+
+insertDevice:
+INSERT INTO sync_device(device_id)
+VALUES (:deviceId)
+ON CONFLICT(device_id) DO NOTHING;
 
 getDirty:
+-- CATEGORY sorts before MANGA
 SELECT entity, local_id, changed_at
 FROM sync_dirty
-ORDER BY changed_at
+ORDER BY entity, changed_at
 LIMIT :limit;
 
 -- Keeps what changed again since it was read
@@ -555,11 +560,21 @@ AND changed_at <= :changedAt;
 
 getTombstones:
 SELECT entity, sync_key, deleted_at
-FROM sync_tombstone;
+FROM sync_tombstone
+ORDER BY deleted_at
+LIMIT :limit;
 
-clearTombstonesBefore:
+getTombstone:
+SELECT deleted_at
+FROM sync_tombstone
+WHERE entity = :entity
+AND sync_key = :syncKey;
+
+clearTombstone:
 DELETE FROM sync_tombstone
-WHERE deleted_at < :deletedAt;
+WHERE entity = :entity
+AND sync_key = :syncKey
+AND deleted_at <= :deletedAt;
 
 getRemoteVersion:
 SELECT version
@@ -571,3 +586,267 @@ setRemoteVersion:
 INSERT INTO sync_remote_version(entity, sync_key, version)
 VALUES (:entity, :syncKey, :version)
 ON CONFLICT(entity, sync_key) DO UPDATE SET version = excluded.version;
+
+getCategoryIds:
+SELECT category_id
+FROM sync_category
+ORDER BY category_id;
+
+getCategoryById:
+SELECT C.id, C.name, C.`order`, C.flags, S.sync_id, S.modified_at, S.modified_by
+FROM category C
+JOIN sync_category S
+ON S.category_id = C.id
+WHERE C.id = :id;
+
+getCategoryIdBySyncId:
+SELECT category_id
+FROM sync_category
+WHERE sync_id = :syncId;
+
+getUserCategoryOrders:
+SELECT C.id, C.`order`, S.sync_id
+FROM category C
+JOIN sync_category S
+ON S.category_id = C.id
+WHERE C.id > 0;
+
+-- The categories the service doesn't know yet
+getUnsyncedCategoryNames:
+SELECT C.id, C.name
+FROM category C
+JOIN sync_category S
+ON S.category_id = C.id
+WHERE C.id > 0
+AND NOT EXISTS (
+    SELECT 1
+    FROM sync_remote_version V
+    WHERE V.entity = 'CATEGORY'
+    AND V.sync_key = S.sync_id
+)
+ORDER BY C.id;
+
+insertCategory:
+INSERT INTO category(name, `order`, flags)
+VALUES (:name, :order, :flags)
+RETURNING id;
+
+updateCategoryStamp:
+UPDATE sync_category
+SET sync_id = :syncId, modified_at = :modifiedAt, modified_by = :modifiedBy
+WHERE category_id = :categoryId;
+
+getMangaId:
+SELECT id
+FROM manga
+WHERE source_id = :sourceId
+AND remote_url = :remoteUrl;
+
+getSyncedMangaIds:
+SELECT id
+FROM manga
+WHERE user_favorite_at IS NOT NULL
+OR EXISTS (SELECT 1 FROM history WHERE history.manga_id = manga.id)
+OR EXISTS (SELECT 1 FROM sync_manga WHERE sync_manga.manga_id = manga.id)
+ORDER BY id;
+
+getMangaById:
+SELECT
+    M.source_id, M.remote_url, M.remote_title, M.remote_cover, M.remote_author, M.user_favorite_at, M.user_notes,
+    M.user_reader_flags, M.user_chapter_flags, source.name AS source_name, source.language AS source_language,
+    S.favorite_at, S.favorite_by, S.categories_at, S.categories_by, S.user_at, S.user_by, S.excluded_scanlators_at,
+    S.excluded_scanlators_by
+FROM manga M
+LEFT JOIN source
+ON source.id = M.source_id
+LEFT JOIN sync_manga S
+ON S.manga_id = M.id
+WHERE M.id = :id;
+
+getMangaCategorySyncIds:
+SELECT S.sync_id
+FROM manga_category MC
+JOIN sync_category S
+ON S.category_id = MC.category_id
+WHERE MC.manga_id = :mangaId;
+
+getTracksByMangaId:
+SELECT
+    T.tracker_id, T.remote_id, T.remote_url, T.library_id, T.title, T.last_chapter_read, T.total_chapters, T.status,
+    T.score, T.start_date, T.finish_date, T.private, S.modified_at, S.modified_by
+FROM manga_track T
+LEFT JOIN sync_track S
+ON S.manga_id = T.manga_id
+AND S.tracker_id = T.tracker_id
+WHERE T.manga_id = :mangaId;
+
+getRemovedTracksByMangaId:
+SELECT S.tracker_id, S.modified_at, S.modified_by
+FROM sync_track S
+WHERE S.manga_id = :mangaId
+AND NOT EXISTS (
+    SELECT 1
+    FROM manga_track T
+    WHERE T.manga_id = S.manga_id
+    AND T.tracker_id = S.tracker_id
+);
+
+getChaptersByMangaId:
+-- Only those with a user state
+SELECT
+    C.id, C.remote_url, C.remote_name, C.remote_number, C.remote_order, C.user_read, C.user_bookmark,
+    C.user_last_page_read, S.read_at, S.read_by, S.bookmark_at, S.bookmark_by, S.last_page_read_at,
+    S.last_page_read_by, S.history_cleared_until, H.read_at AS history_read_at, H.read_duration AS history_read_duration
+FROM chapter C
+LEFT JOIN sync_chapter S
+ON S.chapter_id = C.id
+LEFT JOIN history H
+ON H.chapter_id = C.id
+WHERE C.manga_id = :mangaId
+AND (
+    C.user_read
+    OR C.user_bookmark
+    OR C.user_last_page_read != 0
+    OR S.chapter_id IS NOT NULL
+    OR H.read_at IS NOT NULL
+);
+
+getChapterId:
+SELECT id
+FROM chapter
+WHERE manga_id = :mangaId
+AND remote_url = :remoteUrl;
+
+insertSource:
+INSERT INTO source(id, name, language)
+VALUES (:id, :name, :language)
+ON CONFLICT(id) DO NOTHING;
+
+insertManga:
+-- Only what it takes to show it, the rest comes from its source
+INSERT INTO manga(
+    source_id, remote_url, remote_title, remote_cover, remote_author, remote_language, remote_status,
+    remote_update_strategy, remote_memo, remote_alt_titles, remote_external_links, remote_extra_info, remote_trackers,
+    remote_stats, user_notes, user_reader_flags, user_chapter_flags, state_chapter_fetch_interval, state_initialized
+)
+VALUES (
+    :sourceId, :remoteUrl, :remoteTitle, :remoteCover, :remoteAuthor, :remoteLanguage, 0, 0, CAST('{}' AS BLOB), '[]', '[]', '[]',
+    '{}', '{}', '', 0, 0, 0, 0
+)
+RETURNING id;
+
+updateManga:
+UPDATE manga
+SET user_favorite_at = :favoriteAt,
+    user_notes = :notes,
+    user_reader_flags = :readerFlags,
+    user_chapter_flags = :chapterFlags
+WHERE id = :id;
+
+setMangaStamps:
+INSERT INTO sync_manga(
+    manga_id, favorite_at, favorite_by, categories_at, categories_by, user_at, user_by, excluded_scanlators_at,
+    excluded_scanlators_by
+)
+VALUES (
+    :mangaId, :favoriteAt, :favoriteBy, :categoriesAt, :categoriesBy, :userAt, :userBy, :excludedScanlatorsAt,
+    :excludedScanlatorsBy
+)
+ON CONFLICT(manga_id) DO UPDATE SET
+    favorite_at = excluded.favorite_at,
+    favorite_by = excluded.favorite_by,
+    categories_at = excluded.categories_at,
+    categories_by = excluded.categories_by,
+    user_at = excluded.user_at,
+    user_by = excluded.user_by,
+    excluded_scanlators_at = excluded.excluded_scanlators_at,
+    excluded_scanlators_by = excluded.excluded_scanlators_by;
+
+takeMangaOutOfLibrary:
+UPDATE manga
+SET user_favorite_at = NULL
+WHERE id = :id;
+
+setFavoriteStamp:
+INSERT INTO sync_manga(manga_id, favorite_at, favorite_by)
+VALUES (:mangaId, :favoriteAt, :favoriteBy)
+ON CONFLICT(manga_id) DO UPDATE SET favorite_at = excluded.favorite_at, favorite_by = excluded.favorite_by;
+
+addMangaCategory:
+INSERT INTO manga_category(manga_id, category_id)
+SELECT :mangaId, category_id
+FROM sync_category
+WHERE sync_id = :syncId;
+
+deleteExcludedScanlators:
+DELETE FROM excluded_scanlator
+WHERE manga_id = :mangaId;
+
+setTrackStamp:
+INSERT INTO sync_track(manga_id, tracker_id, modified_at, modified_by)
+VALUES (:mangaId, :trackerId, :modifiedAt, :modifiedBy)
+ON CONFLICT(manga_id, tracker_id) DO UPDATE SET modified_at = excluded.modified_at, modified_by = excluded.modified_by;
+
+insertChapter:
+-- Fetched at no time, as the updates list the chapters fetched since their manga was added
+INSERT INTO chapter(
+    manga_id, remote_url, remote_name, remote_number, remote_order, remote_scanlators, remote_memo,
+    remote_content_access, remote_stats, remote_has_music, user_read, user_bookmark, user_last_page_read,
+    state_date_fetch
+)
+VALUES (
+    :mangaId, :remoteUrl, :remoteName, :remoteNumber, :remoteOrder, '[]', CAST('{}' AS BLOB), 0, '{}', 0, 0, 0, 0, 0
+)
+RETURNING id;
+
+updateChapter:
+UPDATE chapter
+SET user_read = :read,
+    user_bookmark = :bookmark,
+    user_last_page_read = :lastPageRead
+WHERE id = :id;
+
+setChapterStamps:
+INSERT INTO sync_chapter(
+    chapter_id, read_at, read_by, bookmark_at, bookmark_by, last_page_read_at, last_page_read_by, history_cleared_until
+)
+VALUES (:chapterId, :readAt, :readBy, :bookmarkAt, :bookmarkBy, :lastPageReadAt, :lastPageReadBy, :historyClearedUntil)
+ON CONFLICT(chapter_id) DO UPDATE SET
+    read_at = excluded.read_at,
+    read_by = excluded.read_by,
+    bookmark_at = excluded.bookmark_at,
+    bookmark_by = excluded.bookmark_by,
+    last_page_read_at = excluded.last_page_read_at,
+    last_page_read_by = excluded.last_page_read_by,
+    history_cleared_until = excluded.history_cleared_until;
+
+setHistory:
+INSERT INTO history(manga_id, chapter_id, read_at, read_duration)
+VALUES (:mangaId, :chapterId, :readAt, :readDuration)
+ON CONFLICT(chapter_id) DO UPDATE SET read_at = excluded.read_at, read_duration = excluded.read_duration;
+
+deleteHistory:
+DELETE FROM history
+WHERE chapter_id = :chapterId;
+
+clearUserState {
+    UPDATE manga
+    SET user_favorite_at = NULL, user_notes = '', user_reader_flags = 0, user_chapter_flags = 0;
+
+    UPDATE chapter
+    SET user_read = 0, user_bookmark = 0, user_last_page_read = 0
+    WHERE user_read OR user_bookmark OR user_last_page_read != 0;
+
+    DELETE FROM history;
+    DELETE FROM manga_track;
+    DELETE FROM excluded_scanlator;
+    DELETE FROM category WHERE id > 0;
+    UPDATE category SET flags = 0;
+    UPDATE sync_category SET modified_at = NULL, modified_by = 0;
+    DELETE FROM sync_manga;
+    DELETE FROM sync_chapter;
+    DELETE FROM sync_track;
+    DELETE FROM sync_dirty;
+    DELETE FROM sync_tombstone;
+    DELETE FROM sync_remote_version;
+}

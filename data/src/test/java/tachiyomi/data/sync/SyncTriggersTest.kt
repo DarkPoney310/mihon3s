@@ -192,7 +192,7 @@ class SyncTriggersTest {
     }
 
     @Test
-    fun `reading history dirties the manga and clearing it is stamped`() {
+    fun `reading history dirties the manga and clearing it is remembered`() {
         database.insertManga(1)
         database.insertChapter(10, mangaId = 1)
         database.insertChapter(11, mangaId = 1)
@@ -205,8 +205,10 @@ class SyncTriggersTest {
         database.execute("UPDATE history SET read_at = NULL WHERE chapter_id = 10")
         database.execute("DELETE FROM history WHERE chapter_id = 11")
 
-        database.rows("SELECT chapter_id FROM sync_chapter WHERE history_cleared_at IS NOT NULL ORDER BY chapter_id")
-            .flatten() shouldContainExactly listOf("10", "11")
+        database.rows(
+            "SELECT chapter_id, history_cleared_until FROM sync_chapter ORDER BY chapter_id",
+        ) shouldContainExactly
+            listOf(listOf("10", "5"), listOf("11", "5"))
         dirty() shouldContainExactly listOf("MANGA 1")
     }
 

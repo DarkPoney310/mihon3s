@@ -33,7 +33,7 @@ CREATE TABLE sync_chapter(
     bookmark_by INTEGER NOT NULL DEFAULT 0,
     last_page_read_at INTEGER,
     last_page_read_by INTEGER NOT NULL DEFAULT 0,
-    history_cleared_at INTEGER,
+    history_cleared_until INTEGER,
     FOREIGN KEY(chapter_id) REFERENCES chapter (id)
     ON DELETE CASCADE
 );
@@ -312,11 +312,11 @@ BEGIN
     UPDATE sync_state
     SET clock = max(clock + 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
 
-    INSERT INTO sync_chapter(chapter_id, history_cleared_at)
-    SELECT new.chapter_id, clock
+    INSERT INTO sync_chapter(chapter_id, history_cleared_until)
+    SELECT new.chapter_id, old.read_at
     FROM sync_state
     WHERE new.read_at IS NULL
-    ON CONFLICT(chapter_id) DO UPDATE SET history_cleared_at = excluded.history_cleared_at;
+    ON CONFLICT(chapter_id) DO UPDATE SET history_cleared_until = excluded.history_cleared_until;
 
     INSERT INTO sync_dirty(entity, local_id, changed_at)
     VALUES ('MANGA', new.manga_id, (SELECT clock FROM sync_state))
@@ -332,9 +332,9 @@ BEGIN
     UPDATE sync_state
     SET clock = max(clock + 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
 
-    INSERT INTO sync_chapter(chapter_id, history_cleared_at)
-    VALUES (old.chapter_id, (SELECT clock FROM sync_state))
-    ON CONFLICT(chapter_id) DO UPDATE SET history_cleared_at = excluded.history_cleared_at;
+    INSERT INTO sync_chapter(chapter_id, history_cleared_until)
+    VALUES (old.chapter_id, old.read_at)
+    ON CONFLICT(chapter_id) DO UPDATE SET history_cleared_until = excluded.history_cleared_until;
 
     INSERT INTO sync_dirty(entity, local_id, changed_at)
     VALUES ('MANGA', old.manga_id, (SELECT clock FROM sync_state))

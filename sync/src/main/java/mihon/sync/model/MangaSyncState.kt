@@ -18,11 +18,22 @@ data class MangaSyncState(
     val categories: Stamped<Set<String>>,
     val user: Stamped<MangaUserFields>,
     val excludedScanlators: Stamped<Set<String>>,
-    /** By tracker ID. */
-    val tracks: Map<Long, Stamped<TrackSyncState>>,
+    /** By tracker ID, null when the manga was unlinked from the tracker. */
+    val tracks: Map<Long, Stamped<TrackSyncState?>>,
     /** By chapter URL, only those with a user state. */
     val chapters: Map<String, ChapterSyncState>,
-)
+) {
+    fun stamps(): List<Stamp> = buildList {
+        add(favoriteAt.at)
+        add(categories.at)
+        add(user.at)
+        add(excludedScanlators.at)
+        tracks.values.mapTo(this) { it.at }
+        chapters.values.forEach { chapter ->
+            listOfNotNull(chapter.read, chapter.bookmark, chapter.lastPageRead).mapTo(this) { it.at }
+        }
+    }
+}
 
 data class MangaUserFields(val notes: String, val readerFlags: Long, val chapterFlags: Long)
 
@@ -35,6 +46,8 @@ data class ChapterSyncState(
     val bookmark: Stamped<Boolean>?,
     val lastPageRead: Stamped<Int>?,
     val history: HistorySyncState?,
+    /** The user cleared the history of what was read up to then, in epoch milliseconds. */
+    val historyClearedUntil: Long? = null,
 )
 
 data class HistorySyncState(val readAt: Long, val readDurationMs: Long)

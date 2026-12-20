@@ -42,7 +42,7 @@ internal class MangaProto(
 @Serializable
 internal class TrackProto(
     @ProtoNumber(1) val trackerId: Long,
-    @ProtoNumber(2) val track: TrackSyncState,
+    @ProtoNumber(2) val track: TrackSyncState? = null,
     @ProtoNumber(3) val stamp: Long,
 )
 
@@ -61,6 +61,8 @@ internal class ChapterProto(
     /** Relative to [MangaProto.baseMillis]. */
     @ProtoNumber(11) val historyReadAt: Long? = null,
     @ProtoNumber(12) val historyReadDurationMs: Long = 0,
+    /** Relative to [MangaProto.baseMillis]. */
+    @ProtoNumber(13) val historyClearedUntil: Long? = null,
 )
 
 /** Packs a stamp into one small number: its distance to the oldest one, and the index of its device. */
@@ -75,17 +77,6 @@ private class StampPacker(val baseMillis: Long, val deviceIds: List<String>) {
         millis = baseMillis + packed / deviceIds.size,
         deviceId = deviceIds[(packed % deviceIds.size).toInt()],
     )
-}
-
-private fun MangaSyncState.stamps(): List<Stamp> = buildList {
-    add(favoriteAt.at)
-    add(categories.at)
-    add(user.at)
-    add(excludedScanlators.at)
-    tracks.values.mapTo(this) { it.at }
-    chapters.values.forEach { chapter ->
-        listOfNotNull(chapter.read, chapter.bookmark, chapter.lastPageRead).mapTo(this) { it.at }
-    }
 }
 
 internal fun MangaSyncState.toProto(): MangaProto {
@@ -132,6 +123,7 @@ private fun ChapterSyncState.toProto(url: String, packer: StampPacker) = Chapter
     lastPageReadStamp = lastPageRead?.let { packer.pack(it.at) },
     historyReadAt = history?.let { it.readAt - packer.baseMillis },
     historyReadDurationMs = history?.readDurationMs ?: 0,
+    historyClearedUntil = historyClearedUntil?.let { it - packer.baseMillis },
 )
 
 internal fun MangaProto.toState(): MangaSyncState {
@@ -161,4 +153,5 @@ private fun ChapterProto.toState(packer: StampPacker) = ChapterSyncState(
     bookmark = bookmarkStamp?.let { Stamped(bookmark, packer.unpack(it)) },
     lastPageRead = lastPageReadStamp?.let { Stamped(lastPageRead, packer.unpack(it)) },
     history = historyReadAt?.let { HistorySyncState(packer.baseMillis + it, historyReadDurationMs) },
+    historyClearedUntil = historyClearedUntil?.let { packer.baseMillis + it },
 )

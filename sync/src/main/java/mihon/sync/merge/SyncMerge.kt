@@ -42,11 +42,14 @@ object SyncMerge {
     private fun chapter(a: ChapterSyncState, b: ChapterSyncState): ChapterSyncState {
         val read = latestOrNull(a.read, b.read)
         val lastPageRead = listOfNotNull(a.lastPageRead, b.lastPageRead).maxWithOrNull(lastPageReadOrder)
+        val historyClearedUntil = listOfNotNull(a.historyClearedUntil, b.historyClearedUntil).maxOrNull()
         return maxOf(a, b, chapterDisplayOrder).copy(
             read = read,
             bookmark = latestOrNull(a.bookmark, b.bookmark),
             lastPageRead = if (read?.value == true) lastPageRead?.copy(value = 0) else lastPageRead,
-            history = history(a.history, b.history),
+            history = history(a.history, b.history)
+                ?.takeIf { historyClearedUntil == null || it.readAt > historyClearedUntil },
+            historyClearedUntil = historyClearedUntil,
         )
     }
 
@@ -59,10 +62,15 @@ object SyncMerge {
         )
     }
 
-    private fun track(a: Stamped<TrackSyncState>, b: Stamped<TrackSyncState>): Stamped<TrackSyncState> {
+    private fun track(a: Stamped<TrackSyncState?>, b: Stamped<TrackSyncState?>): Stamped<TrackSyncState?> {
         val latest = latest(a, b)
-        val lastChapterRead = maxOf(a.value.lastChapterRead, b.value.lastChapterRead)
-        return latest.copy(value = latest.value.copy(lastChapterRead = lastChapterRead))
+        val trackA = a.value
+        val trackB = b.value
+        // Linking again after unlinking starts over
+        if (trackA == null || trackB == null) return latest
+
+        val lastChapterRead = maxOf(trackA.lastChapterRead, trackB.lastChapterRead)
+        return latest.copy(value = latest.value?.copy(lastChapterRead = lastChapterRead))
     }
 
     private fun <T> latest(a: Stamped<T>, b: Stamped<T>): Stamped<T> = if (a.at >= b.at) a else b

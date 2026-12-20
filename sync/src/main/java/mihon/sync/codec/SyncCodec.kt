@@ -18,6 +18,9 @@ object SyncCodec {
 
     fun mangaKey(sourceId: Long, url: String): String = "$sourceId:$url"
 
+    /** The source ID and URL [key] was made of. */
+    fun parseMangaKey(key: String): Pair<Long, String> = key.substringBefore(':').toLong() to key.substringAfter(':')
+
     fun encode(state: MangaSyncState): ByteArray = encode(serializer(), state.toProto())
 
     fun decodeManga(bytes: ByteArray): MangaSyncState = decode(serializer<MangaProto>(), bytes).toState()
