@@ -49,4 +49,9 @@ dependencies {
 
     implementation(libs.androidx.sqlite.bundled)
     implementation(libs.bundles.sqldelight)
+
+    testImplementation(libs.bundles.test)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.sqldelight.jdbcDriver)
+    testRuntimeOnly(libs.junit.platform.launcher)
 }

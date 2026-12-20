@@ -1,0 +1,573 @@
+import kotlin.Boolean;
+
+-- Tracks what the user changes, for sync. It lives in its own tables so that those of Mihon stay as they are, and in
+-- triggers so that every write is covered. `_at` is when a group of fields was last changed, from sync_state.clock,
+-- and `_by` the sync_device that changed it. Nothing is tracked while sync_state.applying is set, which is how changes
+-- received from other devices are written. Rebuilding a table in a migration drops its triggers, so they have to be
+-- created again there.
+
+CREATE TABLE sync_state(
+    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 0),
+    clock INTEGER NOT NULL,
+    applying INTEGER AS Boolean NOT NULL
+);
+
+CREATE TABLE sync_device(
+    id INTEGER NOT NULL PRIMARY KEY,
+    device_id TEXT NOT NULL UNIQUE
+);
+
+CREATE TABLE sync_manga(
+    manga_id INTEGER NOT NULL PRIMARY KEY,
+    favorite_at INTEGER,
+    favorite_by INTEGER NOT NULL DEFAULT 0,
+    categories_at INTEGER,
+    categories_by INTEGER NOT NULL DEFAULT 0,
+    user_at INTEGER,
+    user_by INTEGER NOT NULL DEFAULT 0,
+    excluded_scanlators_at INTEGER,
+    excluded_scanlators_by INTEGER NOT NULL DEFAULT 0,
+    FOREIGN KEY(manga_id) REFERENCES manga (id)
+    ON DELETE CASCADE
+);
+
+CREATE TABLE sync_chapter(
+    chapter_id INTEGER NOT NULL PRIMARY KEY,
+    read_at INTEGER,
+    read_by INTEGER NOT NULL DEFAULT 0,
+    bookmark_at INTEGER,
+    bookmark_by INTEGER NOT NULL DEFAULT 0,
+    last_page_read_at INTEGER,
+    last_page_read_by INTEGER NOT NULL DEFAULT 0,
+    history_cleared_at INTEGER,
+    FOREIGN KEY(chapter_id) REFERENCES chapter (id)
+    ON DELETE CASCADE
+);
+
+CREATE TABLE sync_track(
+    manga_id INTEGER NOT NULL,
+    tracker_id INTEGER NOT NULL,
+    modified_at INTEGER NOT NULL,
+    modified_by INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(manga_id, tracker_id),
+    FOREIGN KEY(manga_id) REFERENCES manga (id)
+    ON DELETE CASCADE
+);
+
+CREATE TABLE sync_category(
+    category_id INTEGER NOT NULL PRIMARY KEY,
+    sync_id TEXT NOT NULL UNIQUE,
+    modified_at INTEGER,
+    modified_by INTEGER NOT NULL DEFAULT 0,
+    FOREIGN KEY(category_id) REFERENCES category (id)
+    ON DELETE CASCADE
+);
+
+CREATE TABLE sync_extension_store(
+    index_url TEXT NOT NULL PRIMARY KEY,
+    modified_at INTEGER NOT NULL,
+    modified_by INTEGER NOT NULL DEFAULT 0,
+    FOREIGN KEY(index_url) REFERENCES extension_store (index_url)
+    ON DELETE CASCADE
+);
+
+CREATE TABLE sync_dirty(
+    entity TEXT NOT NULL,
+    local_id INTEGER NOT NULL,
+    changed_at INTEGER NOT NULL,
+    PRIMARY KEY(entity, local_id)
+);
+
+CREATE TABLE sync_tombstone(
+    entity TEXT NOT NULL,
+    sync_key TEXT NOT NULL,
+    deleted_at INTEGER NOT NULL,
+    PRIMARY KEY(entity, sync_key)
+);
+
+CREATE TABLE sync_remote_version(
+    entity TEXT NOT NULL,
+    sync_key TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    PRIMARY KEY(entity, sync_key)
+);
+
+INSERT OR IGNORE INTO sync_state(id, clock, applying) VALUES (0, 0, 0);
+-- 0 is this device
+INSERT OR IGNORE INTO sync_device(id, device_id) VALUES (0, lower(hex(randomblob(16))));
+
+CREATE TRIGGER sync_manga_insert_trigger AFTER INSERT ON manga
+WHEN (SELECT applying FROM sync_state) = 0
+AND (new.user_favorite_at IS NOT NULL OR new.user_notes != '')
+BEGIN
+    UPDATE sync_state
+    SET clock = max(clock + 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
+
+    INSERT INTO sync_manga(manga_id, favorite_at)
+    SELECT new.id, clock
+    FROM sync_state
+    WHERE new.user_favorite_at IS NOT NULL
+    ON CONFLICT(manga_id) DO UPDATE SET favorite_at = excluded.favorite_at, favorite_by = 0;
+
+    INSERT INTO sync_manga(manga_id, user_at)
+    VALUES (new.id, (SELECT clock FROM sync_state))
+    ON CONFLICT(manga_id) DO UPDATE SET user_at = excluded.user_at, user_by = 0;
+
+    INSERT INTO sync_dirty(entity, local_id, changed_at)
+    VALUES ('MANGA', new.id, (SELECT clock FROM sync_state))
+    ON CONFLICT(entity, local_id) DO UPDATE SET changed_at = excluded.changed_at;
+END;
+
+CREATE TRIGGER sync_manga_update_trigger AFTER UPDATE OF user_favorite_at, user_notes, user_reader_flags, user_chapter_flags ON manga
+WHEN (SELECT applying FROM sync_state) = 0
+AND (old.user_favorite_at IS NOT new.user_favorite_at
+    OR old.user_notes IS NOT new.user_notes
+    OR old.user_reader_flags IS NOT new.user_reader_flags
+    OR old.user_chapter_flags IS NOT new.user_chapter_flags)
+BEGIN
+    UPDATE sync_state
+    SET clock = max(clock + 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
+
+    INSERT INTO sync_manga(manga_id, favorite_at)
+    SELECT new.id, clock
+    FROM sync_state
+    WHERE old.user_favorite_at IS NOT new.user_favorite_at
+    ON CONFLICT(manga_id) DO UPDATE SET favorite_at = excluded.favorite_at, favorite_by = 0;
+
+    INSERT INTO sync_manga(manga_id, user_at)
+    SELECT new.id, clock
+    FROM sync_state
+    WHERE old.user_notes IS NOT new.user_notes
+    OR old.user_reader_flags IS NOT new.user_reader_flags
+    OR old.user_chapter_flags IS NOT new.user_chapter_flags
+    ON CONFLICT(manga_id) DO UPDATE SET user_at = excluded.user_at, user_by = 0;
+
+    INSERT INTO sync_dirty(entity, local_id, changed_at)
+    VALUES ('MANGA', new.id, (SELECT clock FROM sync_state))
+    ON CONFLICT(entity, local_id) DO UPDATE SET changed_at = excluded.changed_at;
+END;
+
+CREATE TRIGGER sync_manga_delete_trigger AFTER DELETE ON manga
+BEGIN
+    DELETE FROM sync_dirty
+    WHERE entity = 'MANGA'
+    AND local_id = old.id;
+END;
+
+CREATE TRIGGER sync_manga_tombstone_trigger AFTER DELETE ON manga
+WHEN (SELECT applying FROM sync_state) = 0
+BEGIN
+    UPDATE sync_state
+    SET clock = max(clock + 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
+
+    INSERT INTO sync_tombstone(entity, sync_key, deleted_at)
+    SELECT V.entity, V.sync_key, S.clock
+    FROM sync_remote_version V
+    JOIN sync_state S
+    WHERE V.entity = 'MANGA'
+    AND V.sync_key = old.source_id || ':' || old.remote_url
+    ON CONFLICT(entity, sync_key) DO UPDATE SET deleted_at = excluded.deleted_at;
+END;
+
+CREATE TRIGGER sync_manga_category_insert_trigger AFTER INSERT ON manga_category
+WHEN (SELECT applying FROM sync_state) = 0
+AND EXISTS (SELECT 1 FROM manga WHERE id = new.manga_id)
+BEGIN
+    UPDATE sync_state
+    SET clock = max(clock + 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
+
+    INSERT INTO sync_manga(manga_id, categories_at)
+    VALUES (new.manga_id, (SELECT clock FROM sync_state))
+    ON CONFLICT(manga_id) DO UPDATE SET categories_at = excluded.categories_at, categories_by = 0;
+
+    INSERT INTO sync_dirty(entity, local_id, changed_at)
+    VALUES ('MANGA', new.manga_id, (SELECT clock FROM sync_state))
+    ON CONFLICT(entity, local_id) DO UPDATE SET changed_at = excluded.changed_at;
+END;
+
+CREATE TRIGGER sync_excluded_scanlator_insert_trigger AFTER INSERT ON excluded_scanlator
+WHEN (SELECT applying FROM sync_state) = 0
+AND EXISTS (SELECT 1 FROM manga WHERE id = new.manga_id)
+BEGIN
+    UPDATE sync_state
+    SET clock = max(clock + 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
+
+    INSERT INTO sync_manga(manga_id, excluded_scanlators_at)
+    VALUES (new.manga_id, (SELECT clock FROM sync_state))
+    ON CONFLICT(manga_id) DO UPDATE SET excluded_scanlators_at = excluded.excluded_scanlators_at, excluded_scanlators_by = 0;
+
+    INSERT INTO sync_dirty(entity, local_id, changed_at)
+    VALUES ('MANGA', new.manga_id, (SELECT clock FROM sync_state))
+    ON CONFLICT(entity, local_id) DO UPDATE SET changed_at = excluded.changed_at;
+END;
+
+CREATE TRIGGER sync_manga_category_delete_trigger AFTER DELETE ON manga_category
+WHEN (SELECT applying FROM sync_state) = 0
+AND EXISTS (SELECT 1 FROM manga WHERE id = old.manga_id)
+BEGIN
+    UPDATE sync_state
+    SET clock = max(clock + 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
+
+    INSERT INTO sync_manga(manga_id, categories_at)
+    VALUES (old.manga_id, (SELECT clock FROM sync_state))
+    ON CONFLICT(manga_id) DO UPDATE SET categories_at = excluded.categories_at, categories_by = 0;
+
+    INSERT INTO sync_dirty(entity, local_id, changed_at)
+    VALUES ('MANGA', old.manga_id, (SELECT clock FROM sync_state))
+    ON CONFLICT(entity, local_id) DO UPDATE SET changed_at = excluded.changed_at;
+END;
+
+CREATE TRIGGER sync_excluded_scanlator_delete_trigger AFTER DELETE ON excluded_scanlator
+WHEN (SELECT applying FROM sync_state) = 0
+AND EXISTS (SELECT 1 FROM manga WHERE id = old.manga_id)
+BEGIN
+    UPDATE sync_state
+    SET clock = max(clock + 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
+
+    INSERT INTO sync_manga(manga_id, excluded_scanlators_at)
+    VALUES (old.manga_id, (SELECT clock FROM sync_state))
+    ON CONFLICT(manga_id) DO UPDATE SET excluded_scanlators_at = excluded.excluded_scanlators_at, excluded_scanlators_by = 0;
+
+    INSERT INTO sync_dirty(entity, local_id, changed_at)
+    VALUES ('MANGA', old.manga_id, (SELECT clock FROM sync_state))
+    ON CONFLICT(entity, local_id) DO UPDATE SET changed_at = excluded.changed_at;
+END;
+
+CREATE TRIGGER sync_chapter_insert_trigger AFTER INSERT ON chapter
+WHEN (SELECT applying FROM sync_state) = 0
+AND (new.user_read != 0 OR new.user_bookmark != 0 OR new.user_last_page_read != 0)
+BEGIN
+    UPDATE sync_state
+    SET clock = max(clock + 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
+
+    INSERT INTO sync_chapter(chapter_id, read_at)
+    SELECT new.id, clock
+    FROM sync_state
+    WHERE new.user_read != 0
+    ON CONFLICT(chapter_id) DO UPDATE SET read_at = excluded.read_at, read_by = 0;
+
+    INSERT INTO sync_chapter(chapter_id, bookmark_at)
+    SELECT new.id, clock
+    FROM sync_state
+    WHERE new.user_bookmark != 0
+    ON CONFLICT(chapter_id) DO UPDATE SET bookmark_at = excluded.bookmark_at, bookmark_by = 0;
+
+    INSERT INTO sync_chapter(chapter_id, last_page_read_at)
+    SELECT new.id, clock
+    FROM sync_state
+    WHERE new.user_last_page_read != 0
+    ON CONFLICT(chapter_id) DO UPDATE SET last_page_read_at = excluded.last_page_read_at, last_page_read_by = 0;
+
+    INSERT INTO sync_dirty(entity, local_id, changed_at)
+    VALUES ('MANGA', new.manga_id, (SELECT clock FROM sync_state))
+    ON CONFLICT(entity, local_id) DO UPDATE SET changed_at = excluded.changed_at;
+END;
+
+CREATE TRIGGER sync_chapter_update_trigger AFTER UPDATE OF user_read, user_bookmark, user_last_page_read ON chapter
+WHEN (SELECT applying FROM sync_state) = 0
+AND (old.user_read IS NOT new.user_read
+    OR old.user_bookmark IS NOT new.user_bookmark
+    OR old.user_last_page_read IS NOT new.user_last_page_read)
+BEGIN
+    UPDATE sync_state
+    SET clock = max(clock + 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
+
+    INSERT INTO sync_chapter(chapter_id, read_at)
+    SELECT new.id, clock
+    FROM sync_state
+    WHERE old.user_read IS NOT new.user_read
+    ON CONFLICT(chapter_id) DO UPDATE SET read_at = excluded.read_at, read_by = 0;
+
+    INSERT INTO sync_chapter(chapter_id, bookmark_at)
+    SELECT new.id, clock
+    FROM sync_state
+    WHERE old.user_bookmark IS NOT new.user_bookmark
+    ON CONFLICT(chapter_id) DO UPDATE SET bookmark_at = excluded.bookmark_at, bookmark_by = 0;
+
+    INSERT INTO sync_chapter(chapter_id, last_page_read_at)
+    SELECT new.id, clock
+    FROM sync_state
+    WHERE old.user_last_page_read IS NOT new.user_last_page_read
+    ON CONFLICT(chapter_id) DO UPDATE SET last_page_read_at = excluded.last_page_read_at, last_page_read_by = 0;
+
+    INSERT INTO sync_dirty(entity, local_id, changed_at)
+    VALUES ('MANGA', new.manga_id, (SELECT clock FROM sync_state))
+    ON CONFLICT(entity, local_id) DO UPDATE SET changed_at = excluded.changed_at;
+END;
+
+CREATE TRIGGER sync_history_insert_trigger AFTER INSERT ON history
+WHEN (SELECT applying FROM sync_state) = 0
+BEGIN
+    UPDATE sync_state
+    SET clock = max(clock + 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
+
+    INSERT INTO sync_dirty(entity, local_id, changed_at)
+    VALUES ('MANGA', new.manga_id, (SELECT clock FROM sync_state))
+    ON CONFLICT(entity, local_id) DO UPDATE SET changed_at = excluded.changed_at;
+END;
+
+CREATE TRIGGER sync_history_update_trigger AFTER UPDATE OF read_at, read_duration ON history
+WHEN (SELECT applying FROM sync_state) = 0
+AND (old.read_at IS NOT new.read_at
+    OR old.read_duration IS NOT new.read_duration)
+BEGIN
+    UPDATE sync_state
+    SET clock = max(clock + 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
+
+    INSERT INTO sync_chapter(chapter_id, history_cleared_at)
+    SELECT new.chapter_id, clock
+    FROM sync_state
+    WHERE new.read_at IS NULL
+    ON CONFLICT(chapter_id) DO UPDATE SET history_cleared_at = excluded.history_cleared_at;
+
+    INSERT INTO sync_dirty(entity, local_id, changed_at)
+    VALUES ('MANGA', new.manga_id, (SELECT clock FROM sync_state))
+    ON CONFLICT(entity, local_id) DO UPDATE SET changed_at = excluded.changed_at;
+END;
+
+CREATE TRIGGER sync_history_delete_trigger AFTER DELETE ON history
+WHEN (SELECT applying FROM sync_state) = 0
+AND old.read_at IS NOT NULL
+AND EXISTS (SELECT 1 FROM manga WHERE id = old.manga_id)
+AND EXISTS (SELECT 1 FROM chapter WHERE id = old.chapter_id)
+BEGIN
+    UPDATE sync_state
+    SET clock = max(clock + 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
+
+    INSERT INTO sync_chapter(chapter_id, history_cleared_at)
+    VALUES (old.chapter_id, (SELECT clock FROM sync_state))
+    ON CONFLICT(chapter_id) DO UPDATE SET history_cleared_at = excluded.history_cleared_at;
+
+    INSERT INTO sync_dirty(entity, local_id, changed_at)
+    VALUES ('MANGA', old.manga_id, (SELECT clock FROM sync_state))
+    ON CONFLICT(entity, local_id) DO UPDATE SET changed_at = excluded.changed_at;
+END;
+
+CREATE TRIGGER sync_manga_track_insert_trigger AFTER INSERT ON manga_track
+WHEN (SELECT applying FROM sync_state) = 0
+BEGIN
+    UPDATE sync_state
+    SET clock = max(clock + 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
+
+    INSERT INTO sync_track(manga_id, tracker_id, modified_at)
+    VALUES (new.manga_id, new.tracker_id, (SELECT clock FROM sync_state))
+    ON CONFLICT(manga_id, tracker_id) DO UPDATE SET modified_at = excluded.modified_at, modified_by = 0;
+
+    INSERT INTO sync_dirty(entity, local_id, changed_at)
+    VALUES ('MANGA', new.manga_id, (SELECT clock FROM sync_state))
+    ON CONFLICT(entity, local_id) DO UPDATE SET changed_at = excluded.changed_at;
+END;
+
+CREATE TRIGGER sync_manga_track_update_trigger AFTER UPDATE ON manga_track
+WHEN (SELECT applying FROM sync_state) = 0
+AND (old.remote_id IS NOT new.remote_id
+    OR old.remote_url IS NOT new.remote_url
+    OR old.library_id IS NOT new.library_id
+    OR old.title IS NOT new.title
+    OR old.last_chapter_read IS NOT new.last_chapter_read
+    OR old.total_chapters IS NOT new.total_chapters
+    OR old.status IS NOT new.status
+    OR old.score IS NOT new.score
+    OR old.start_date IS NOT new.start_date
+    OR old.finish_date IS NOT new.finish_date
+    OR old.private IS NOT new.private)
+BEGIN
+    UPDATE sync_state
+    SET clock = max(clock + 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
+
+    INSERT INTO sync_track(manga_id, tracker_id, modified_at)
+    VALUES (new.manga_id, new.tracker_id, (SELECT clock FROM sync_state))
+    ON CONFLICT(manga_id, tracker_id) DO UPDATE SET modified_at = excluded.modified_at, modified_by = 0;
+
+    INSERT INTO sync_dirty(entity, local_id, changed_at)
+    VALUES ('MANGA', new.manga_id, (SELECT clock FROM sync_state))
+    ON CONFLICT(entity, local_id) DO UPDATE SET changed_at = excluded.changed_at;
+END;
+
+CREATE TRIGGER sync_manga_track_delete_trigger AFTER DELETE ON manga_track
+WHEN (SELECT applying FROM sync_state) = 0
+AND EXISTS (SELECT 1 FROM manga WHERE id = old.manga_id)
+BEGIN
+    UPDATE sync_state
+    SET clock = max(clock + 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
+
+    INSERT INTO sync_track(manga_id, tracker_id, modified_at)
+    VALUES (old.manga_id, old.tracker_id, (SELECT clock FROM sync_state))
+    ON CONFLICT(manga_id, tracker_id) DO UPDATE SET modified_at = excluded.modified_at, modified_by = 0;
+
+    INSERT INTO sync_dirty(entity, local_id, changed_at)
+    VALUES ('MANGA', old.manga_id, (SELECT clock FROM sync_state))
+    ON CONFLICT(entity, local_id) DO UPDATE SET changed_at = excluded.changed_at;
+END;
+
+-- Runs while applying too, as every category needs a sync ID
+CREATE TRIGGER sync_category_insert_trigger AFTER INSERT ON category
+BEGIN
+    INSERT INTO sync_category(category_id, sync_id)
+    VALUES (new.id, CASE new.id WHEN 0 THEN 'default' ELSE lower(hex(randomblob(16))) END);
+END;
+
+-- On the sync ID's row rather than the category's, as the order two triggers of one table run in is undefined
+CREATE TRIGGER sync_category_stamp_trigger AFTER INSERT ON sync_category
+WHEN (SELECT applying FROM sync_state) = 0
+BEGIN
+    UPDATE sync_state
+    SET clock = max(clock + 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
+
+    UPDATE sync_category
+    SET modified_at = (SELECT clock FROM sync_state), modified_by = 0
+    WHERE category_id = new.category_id;
+
+    INSERT INTO sync_dirty(entity, local_id, changed_at)
+    VALUES ('CATEGORY', new.category_id, (SELECT clock FROM sync_state))
+    ON CONFLICT(entity, local_id) DO UPDATE SET changed_at = excluded.changed_at;
+END;
+
+CREATE TRIGGER sync_category_update_trigger AFTER UPDATE ON category
+WHEN (SELECT applying FROM sync_state) = 0
+AND (old.name IS NOT new.name
+    OR old.`order` IS NOT new.`order`
+    OR old.flags IS NOT new.flags)
+BEGIN
+    UPDATE sync_state
+    SET clock = max(clock + 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
+
+    UPDATE sync_category
+    SET modified_at = (SELECT clock FROM sync_state), modified_by = 0
+    WHERE category_id = new.id;
+
+    INSERT INTO sync_dirty(entity, local_id, changed_at)
+    VALUES ('CATEGORY', new.id, (SELECT clock FROM sync_state))
+    ON CONFLICT(entity, local_id) DO UPDATE SET changed_at = excluded.changed_at;
+END;
+
+-- Before, as the delete cascades to the sync ID
+CREATE TRIGGER sync_category_delete_trigger BEFORE DELETE ON category
+BEGIN
+    DELETE FROM sync_dirty
+    WHERE entity = 'CATEGORY'
+    AND local_id = old.id;
+END;
+
+CREATE TRIGGER sync_category_tombstone_trigger BEFORE DELETE ON category
+WHEN (SELECT applying FROM sync_state) = 0
+BEGIN
+    UPDATE sync_state
+    SET clock = max(clock + 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
+
+    INSERT INTO sync_tombstone(entity, sync_key, deleted_at)
+    SELECT V.entity, V.sync_key, S.clock
+    FROM sync_remote_version V
+    JOIN sync_state S
+    WHERE V.entity = 'CATEGORY'
+    AND V.sync_key = (SELECT sync_id FROM sync_category WHERE category_id = old.id)
+    ON CONFLICT(entity, sync_key) DO UPDATE SET deleted_at = excluded.deleted_at;
+END;
+
+CREATE TRIGGER sync_extension_store_insert_trigger AFTER INSERT ON extension_store
+WHEN (SELECT applying FROM sync_state) = 0
+BEGIN
+    UPDATE sync_state
+    SET clock = max(clock + 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
+
+    INSERT INTO sync_extension_store(index_url, modified_at)
+    VALUES (new.index_url, (SELECT clock FROM sync_state))
+    ON CONFLICT(index_url) DO UPDATE SET modified_at = excluded.modified_at, modified_by = 0;
+
+    DELETE FROM sync_tombstone
+    WHERE entity = 'EXTENSION_STORE'
+    AND sync_key = new.index_url;
+END;
+
+CREATE TRIGGER sync_extension_store_update_trigger AFTER UPDATE ON extension_store
+WHEN (SELECT applying FROM sync_state) = 0
+AND (old.name IS NOT new.name
+    OR old.badge_label IS NOT new.badge_label
+    OR old.signing_key IS NOT new.signing_key
+    OR old.contact_website IS NOT new.contact_website
+    OR old.contact_discord IS NOT new.contact_discord
+    OR old.is_legacy IS NOT new.is_legacy
+    OR old.extension_list_url IS NOT new.extension_list_url
+    OR old.icon_url IS NOT new.icon_url)
+BEGIN
+    UPDATE sync_state
+    SET clock = max(clock + 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
+
+    INSERT INTO sync_extension_store(index_url, modified_at)
+    VALUES (new.index_url, (SELECT clock FROM sync_state))
+    ON CONFLICT(index_url) DO UPDATE SET modified_at = excluded.modified_at, modified_by = 0;
+END;
+
+CREATE TRIGGER sync_extension_store_delete_trigger AFTER DELETE ON extension_store
+WHEN (SELECT applying FROM sync_state) = 0
+BEGIN
+    UPDATE sync_state
+    SET clock = max(clock + 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
+
+    INSERT INTO sync_tombstone(entity, sync_key, deleted_at)
+    SELECT V.entity, V.sync_key, S.clock
+    FROM sync_remote_version V
+    JOIN sync_state S
+    WHERE V.entity = 'EXTENSION_STORE'
+    AND V.sync_key = old.index_url
+    ON CONFLICT(entity, sync_key) DO UPDATE SET deleted_at = excluded.deleted_at;
+END;
+
+-- A manga deleted then changed again is back
+CREATE TRIGGER sync_dirty_insert_trigger AFTER INSERT ON sync_dirty
+WHEN new.entity = 'MANGA'
+BEGIN
+    DELETE FROM sync_tombstone
+    WHERE entity = 'MANGA'
+    AND sync_key = (SELECT source_id || ':' || remote_url FROM manga WHERE id = new.local_id);
+END;
+
+getClock:
+SELECT clock
+FROM sync_state;
+
+-- Moves the clock past a stamp from another device
+advanceClock:
+UPDATE sync_state
+SET clock = max(clock, :clock);
+
+setApplying:
+UPDATE sync_state
+SET applying = :applying;
+
+getDeviceId:
+SELECT device_id
+FROM sync_device
+WHERE id = 0;
+
+getDirty:
+SELECT entity, local_id, changed_at
+FROM sync_dirty
+ORDER BY changed_at
+LIMIT :limit;
+
+-- Keeps what changed again since it was read
+clearDirty:
+DELETE FROM sync_dirty
+WHERE entity = :entity
+AND local_id = :localId
+AND changed_at <= :changedAt;
+
+getTombstones:
+SELECT entity, sync_key, deleted_at
+FROM sync_tombstone;
+
+clearTombstonesBefore:
+DELETE FROM sync_tombstone
+WHERE deleted_at < :deletedAt;
+
+getRemoteVersion:
+SELECT version
+FROM sync_remote_version
+WHERE entity = :entity
+AND sync_key = :syncKey;
+
+setRemoteVersion:
+INSERT INTO sync_remote_version(entity, sync_key, version)
+VALUES (:entity, :syncKey, :version)
+ON CONFLICT(entity, sync_key) DO UPDATE SET version = excluded.version;
