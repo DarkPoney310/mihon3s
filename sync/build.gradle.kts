@@ -16,10 +16,13 @@ kotlin {
 }
 
 dependencies {
+    implementation(projects.core.common)
+
     implementation(libs.bundles.kotlinx.coroutines)
     implementation(libs.bundles.serialization)
 
     testImplementation(libs.bundles.test)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.okhttp.mockWebServer)
     testRuntimeOnly(libs.junit.platform.launcher)
 }

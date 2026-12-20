@@ -45,5 +45,8 @@ enum class RemoteProblem {
     ReadOnly,
     Paused,
     Unauthorized,
+
+    /** The service is there but wasn't prepared for the sync. */
+    NotSetUp,
     Unknown,
 }
