@@ -39,7 +39,7 @@ class UpdatesGroupsTest {
     }
 
     @Test
-    fun `an expanded group lists unread chapters in reading order, then read ones`() {
+    fun `an expanded group lists every chapter from newest to oldest`() {
         val state = state(
             update(mangaId = 1, chapterId = 14, hour = 14),
             update(mangaId = 1, chapterId = 13, hour = 13),
@@ -48,7 +48,7 @@ class UpdatesGroupsTest {
             update(mangaId = 1, chapterId = 10, hour = 10, read = true),
         ).let { it.copy(expandedGroups = setOf(it.items.first().groupKey)) }
 
-        state.rows() shouldBe listOf("day 20", "12 -4", "13", "14", "10", "11")
+        state.rows() shouldBe listOf("day 20", "14 -4", "13", "12", "11", "10")
     }
 
     @Test
@@ -81,18 +81,18 @@ class UpdatesGroupsTest {
             update(mangaId = 1, chapterId = 10, day = 19, hour = 1),
         ).let { it.copy(expandedGroups = setOf(it.items.first().groupKey)) }
 
-        state.rows() shouldBe listOf("day 20", "12 -1", "13", "day 19", "10 +1")
+        state.rows() shouldBe listOf("day 20", "13 -1", "12", "day 19", "10 +1")
     }
 
     @Test
-    fun `items follow the order on screen, with collapsed ones kept`() {
+    fun `items follow the order of expanded groups, with collapsed ones kept`() {
         val state = state(
             update(mangaId = 1, chapterId = 11, hour = 12),
             update(mangaId = 2, chapterId = 20, hour = 11),
             update(mangaId = 1, chapterId = 10, hour = 10),
         )
 
-        state.items.map { it.update.chapterId } shouldBe listOf(10L, 11L, 20L)
+        state.items.map { it.update.chapterId } shouldBe listOf(11L, 10L, 20L)
     }
 
     private fun state(vararg updates: UpdatesWithRelations): UpdatesViewModel.State {

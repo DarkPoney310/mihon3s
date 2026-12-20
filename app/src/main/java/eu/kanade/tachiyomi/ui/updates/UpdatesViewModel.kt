@@ -534,19 +534,21 @@ class UpdatesViewModel(
         }
 
         private fun getGroupUiModel(key: UpdatesGroupKey, groupItems: List<UpdatesItem>): List<UpdatesUiModel.Item> {
-            val shownItem = groupItems.first()
-            val extraItems = groupItems.drop(1)
-            if (extraItems.isEmpty()) return listOf(UpdatesUiModel.Item(shownItem))
+            val newest = groupItems.first()
+            if (groupItems.size == 1) return listOf(UpdatesUiModel.Item(newest))
 
             val group = UpdatesUiModel.Group(
                 key = key,
-                extraCount = extraItems.size,
+                extraCount = groupItems.size - 1,
                 expanded = key in expandedGroups,
             )
-            val shownRow = UpdatesUiModel.Item(shownItem, group = group)
-            if (!group.expanded) return listOf(shownRow)
+            if (!group.expanded) {
+                val nextToRead = groupItems.lastOrNull { !it.update.read } ?: newest
+                return listOf(UpdatesUiModel.Item(nextToRead, group = group))
+            }
 
-            return listOf(shownRow) + extraItems.map { UpdatesUiModel.Item(it, isExtra = true) }
+            val extraRows = groupItems.drop(1).map { UpdatesUiModel.Item(it, isExtra = true) }
+            return listOf(UpdatesUiModel.Item(newest, group = group)) + extraRows
         }
 
         fun getVisibleChapterIds(): Set<Long> {

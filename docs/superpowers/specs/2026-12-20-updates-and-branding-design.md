@@ -13,7 +13,8 @@ needs a face of its own: a three-eyed yokai, one eye per S (sync, share, social)
 - Chapters of one manga fetched on the same day share one row, collapsed by default. A lone chapter doesn't change.
 - The row shows the next chapter to read: the oldest unread, or the newest when all are read. It adds "4 more" and an
   arrow that expands and collapses.
-- Expanded, the other chapters follow without cover or title: unread in reading order, then read ones.
+- Expanded, every chapter is listed from newest to oldest, the cover and title staying on the first row. The user asked
+  for this order after trying the opposite one.
 - Opening and downloading from the row act on the chapter it shows.
 - Select all takes collapsed chapters too. Long-press ranges take only what is on screen.
 - What is expanded is forgotten when the app closes. No "always expanded" setting.
