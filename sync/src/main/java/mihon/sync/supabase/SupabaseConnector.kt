@@ -80,6 +80,11 @@ class SupabaseConnector(
         val _ = withToken { api.post(api.url("rest/v1/rpc/purge_records").build(), api.json.encodeToString(body), it) }
     }
 
+    override suspend fun eraseAll() {
+        val url = api.url("rest/v1/sync_records").addQueryParameter("version", "gt.0").build()
+        val _ = withToken { api.delete(url, it) }
+    }
+
     override fun remoteChanges(): Flow<Unit> = SupabaseRealtime(api, auth, deviceId).changes()
 
     override suspend fun usage(): SyncUsage {

@@ -17,12 +17,21 @@ data class SupabaseSession(
     val userId: String,
     /** By this device's clock, in epoch milliseconds. */
     val expiresAt: Long,
+    val email: String? = null,
 )
 
 interface SessionStore {
     suspend fun get(): SupabaseSession?
 
     suspend fun set(session: SupabaseSession?)
+}
+
+class InMemorySessionStore(private var session: SupabaseSession? = null) : SessionStore {
+    override suspend fun get(): SupabaseSession? = session
+
+    override suspend fun set(session: SupabaseSession?) {
+        this.session = session
+    }
 }
 
 /** The service refused to sign in or up. [code] is one of its error codes, such as `invalid_credentials`. */
@@ -109,6 +118,7 @@ class SupabaseAuth(
             userId = body.user.id,
             // The server's own time can't be compared with the clock of a device that is wrong
             expiresAt = now() + body.expiresIn.seconds.inWholeMilliseconds,
+            email = body.user.email,
         )
     }
 
@@ -133,7 +143,7 @@ class SupabaseAuth(
     )
 
     @Serializable
-    private class User(val id: String)
+    private class User(val id: String, val email: String? = null)
 
     private companion object {
         val REFRESH_MARGIN = 60.seconds

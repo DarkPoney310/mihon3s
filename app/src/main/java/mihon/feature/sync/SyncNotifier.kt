@@ -47,6 +47,13 @@ class SyncNotifier(
         show(Notifications.ID_SYNC_PROBLEM, account, context.stringResource(title), context.stringResource(text))
     }
 
+    fun showEraseFailed(account: SyncAccount) = show(
+        id = Notifications.ID_SYNC_PROBLEM,
+        account = account,
+        title = context.stringResource(MR.strings.sync_erase_failed_title),
+        text = context.stringResource(MR.strings.sync_erase_failed_text, account.config.projectUrl.host),
+    )
+
     fun cancelProblem() = context.cancelNotification(Notifications.ID_SYNC_PROBLEM)
 
     private fun storageTitle(share: Double) =

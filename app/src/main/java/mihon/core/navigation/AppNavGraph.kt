@@ -12,6 +12,7 @@ import eu.kanade.presentation.more.settings.screen.SettingsMainScreen
 import eu.kanade.presentation.more.settings.screen.SettingsReaderScreen
 import eu.kanade.presentation.more.settings.screen.SettingsSearchScreen
 import eu.kanade.presentation.more.settings.screen.SettingsSecurityScreen
+import eu.kanade.presentation.more.settings.screen.SettingsSyncScreen
 import eu.kanade.presentation.more.settings.screen.SettingsTrackingScreen
 import eu.kanade.presentation.more.settings.screen.about.AboutScreen
 import eu.kanade.presentation.more.settings.screen.about.OpenSourceLicensesScreen
@@ -46,6 +47,7 @@ import eu.kanade.tachiyomi.ui.webview.WebViewScreen
 import mihon.feature.migration.config.MigrationConfigScreen
 import mihon.feature.migration.list.MigrationListScreen
 import mihon.feature.support.SupportUsScreen
+import mihon.feature.sync.MissingExtensionsScreen
 import mihon.feature.upcoming.UpcomingScreen
 
 fun EntryProviderScope<NavKey>.appEntries() {
@@ -169,6 +171,9 @@ fun EntryProviderScope<NavKey>.appEntries() {
     entry<ExtensionStoresRoute> {
         ExtensionStoresScreen()
     }
+    entry<MissingExtensionsRoute> {
+        MissingExtensionsScreen()
+    }
     entry<OpenSourceLicensesRoute> {
         OpenSourceLicensesScreen()
     }
@@ -205,6 +210,9 @@ fun EntryProviderScope<NavKey>.appEntries() {
     }
     entry<SettingsSecurityScreen> {
         SettingsSecurityScreen.Content()
+    }
+    entry<SettingsSyncScreen> {
+        SettingsSyncScreen.Content()
     }
     entry<SettingsTrackingScreen> {
         SettingsTrackingScreen.Content()

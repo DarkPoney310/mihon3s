@@ -53,6 +53,8 @@ class FakeConnector(private val pageSize: Int = 2) : SyncConnector {
         }
     }
 
+    override suspend fun eraseAll() = records.clear()
+
     override fun remoteChanges(): Flow<Unit> = emptyFlow()
 
     override suspend fun usage() = SyncUsage(

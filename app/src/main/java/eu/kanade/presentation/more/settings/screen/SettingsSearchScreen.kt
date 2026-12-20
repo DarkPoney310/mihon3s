@@ -283,6 +283,7 @@ private val settingScreens = listOf(
     SettingsTrackingScreen,
     SettingsBrowseScreen,
     SettingsDataScreen,
+    SettingsSyncScreen,
     SettingsSecurityScreen,
     SettingsAdvancedScreen,
 )

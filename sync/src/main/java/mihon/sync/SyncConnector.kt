@@ -25,6 +25,9 @@ interface SyncConnector {
      */
     suspend fun purge(records: Map<RecordId, Long>, deletedBefore: Long)
 
+    /** Deletes everything the user has on the service. */
+    suspend fun eraseAll()
+
     /** Emits when another device has written, or may have while nothing was listening. */
     fun remoteChanges(): Flow<Unit>
 

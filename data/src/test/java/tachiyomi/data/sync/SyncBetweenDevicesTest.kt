@@ -334,6 +334,8 @@ class SyncBetweenDevicesTest {
             records.keys.forEach { this.records -= it }
         }
 
+        override suspend fun eraseAll() = records.clear()
+
         override fun remoteChanges() = emptyFlow<Unit>()
 
         override suspend fun usage() = SyncUsage(usedBytes = 0, limitBytes = null)

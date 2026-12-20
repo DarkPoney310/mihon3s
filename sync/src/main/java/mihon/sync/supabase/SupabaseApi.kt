@@ -19,17 +19,6 @@ import okhttp3.WebSocketListener
 import java.io.IOException
 import java.net.UnknownHostException
 
-/** [publicKey] is the project's publishable key, or its older anon key. */
-data class SupabaseConfig(val projectUrl: HttpUrl, val publicKey: String) {
-
-    /** False when the user runs Supabase on their own server. */
-    val isHosted: Boolean get() = projectUrl.host.endsWith(".supabase.co")
-
-    /** Where the user manages their project, null on their own server as there is no telling. */
-    val dashboardUrl: String?
-        get() = if (isHosted) "https://supabase.com/dashboard/project/${projectUrl.host.substringBefore('.')}" else null
-}
-
 /** Sends requests to the project and turns what goes wrong into a [SyncRemoteException]. */
 class SupabaseApi(
     private val client: OkHttpClient,
@@ -51,6 +40,9 @@ class SupabaseApi(
 
     internal suspend fun post(url: HttpUrl, body: String, accessToken: String? = null): SupabaseResponse =
         send(Request.Builder().url(url).post(body.toRequestBody(jsonMime)), accessToken)
+
+    internal suspend fun delete(url: HttpUrl, accessToken: String): SupabaseResponse =
+        send(Request.Builder().url(url).delete(), accessToken)
 
     internal fun openWebSocket(url: HttpUrl, listener: WebSocketListener): WebSocket =
         client.newWebSocket(Request.Builder().url(url).build(), listener)

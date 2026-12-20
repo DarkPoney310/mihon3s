@@ -51,7 +51,8 @@ class SupabaseConnectorTest {
         auth().signIn("me@example.com", "secret")
         connector().pull(null).records.size shouldBe 0
 
-        sessions.session shouldBe SupabaseSession("access", "refresh", "user", expiresAt = now + 3_600_000)
+        sessions.session shouldBe
+            SupabaseSession("access", "refresh", "user", expiresAt = now + 3_600_000, email = "me@example.com")
         val signIn = server.takeRequest()
         signIn.url.encodedPath shouldBe "/auth/v1/token"
         signIn.url.queryParameter("grant_type") shouldBe "password"
@@ -252,6 +253,19 @@ class SupabaseConnectorTest {
         request.url.encodedPath shouldBe "/rest/v1/rpc/purge_records"
         request.json() shouldBe
             json("""{"records": [{"entity": "MANGA", "key": "1:/a", "version": 7}], "deleted_before": 100}""")
+    }
+
+    @Test
+    fun `erasing deletes every record`() = runTest {
+        signedIn()
+        respond("", 204)
+
+        connector().eraseAll()
+
+        val request = server.takeRequest()
+        request.method shouldBe "DELETE"
+        request.url.encodedPath shouldBe "/rest/v1/sync_records"
+        request.url.queryParameter("version") shouldBe "gt.0"
     }
 
     @Test
