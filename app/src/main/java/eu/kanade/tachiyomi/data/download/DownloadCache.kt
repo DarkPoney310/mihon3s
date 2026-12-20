@@ -9,6 +9,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.source.Source
+import eu.kanade.tachiyomi.source.online.HttpSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,8 +21,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -50,6 +56,7 @@ import tachiyomi.core.common.storage.nameWithoutExtension
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.source.repository.StubSourceRepository
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.storage.service.StorageManager
 import java.io.File
@@ -69,8 +76,20 @@ class DownloadCache(
     private val context: Context,
     private val provider: DownloadProvider,
     private val sourceManager: SourceManager,
+    stubSourceRepository: StubSourceRepository,
     private val storageManager: StorageManager,
 ) {
+
+    /**
+     * The sources whose folders the index looks for: the installed online sources and the stored ones of the rest,
+     * null until the extensions have loaded.
+     */
+    private val indexedSources = combine(sourceManager.sources, stubSourceRepository.subscribeAll()) { sources, stubs ->
+        val onlineSources = sources.filterIsInstance<HttpSource>()
+        val onlineSourceIds = onlineSources.mapTo(HashSet()) { it.id }
+        onlineSources + stubs.filterNot { it.id in onlineSourceIds }
+    }
+        .stateIn(scope, SharingStarted.Eagerly, null)
 
     private val _changes: Channel<Unit> = Channel(Channel.UNLIMITED)
     val changes = _changes.receiveAsFlow()
@@ -111,6 +130,10 @@ class DownloadCache(
     @Volatile
     private var rootDownloadsDir = RootDirectory(null)
 
+    /** The source folder names the running renewal looks for, null until it knows them. */
+    @Volatile
+    private var renewalSourceDirNames: Set<String>? = null
+
     init {
         // Attempt to read cache file
         initJob = scope.launch(Dispatchers.IO) {
@@ -132,6 +155,23 @@ class DownloadCache(
 
         storageManager.changes
             .onEach { invalidateCache() }
+            .launchIn(scope)
+
+        // A source installed or restored after the index was built would otherwise have its downloads ignored until
+        // the next renewal, which the index read from the disk at launch puts off again
+        indexedSources
+            .filterNotNull()
+            .map { sources -> getSourceDirNames(sources) }
+            .distinctUntilChanged()
+            .onEach { sourceDirNames ->
+                initJob.join()
+                val lookedFor = if (renewalJob?.isActive == true) {
+                    renewalSourceDirNames
+                } else {
+                    rootDownloadsDir.sourceDirNames
+                }
+                if (lookedFor == null || !lookedFor.containsAll(sourceDirNames)) invalidateCache()
+            }
             .launchIn(scope)
     }
 
@@ -384,6 +424,7 @@ class DownloadCache(
             return
         }
 
+        renewalSourceDirNames = null
         renewalJob = scope.launch(Dispatchers.IO) {
             // The disk index is older than this scan and would replace it if read afterwards
             initJob.join()
@@ -393,17 +434,17 @@ class DownloadCache(
                 _isInitializing.emit(true)
             }
 
-            // Try to wait until extensions and sources have loaded
-            var sources = emptyList<Source>()
-            withTimeoutOrNull(30.seconds) {
-                sources = getSources()
-            }
+            // Try to wait until extensions and sources have loaded, the sources known later are indexed then
+            val sources = withTimeoutOrNull(30.seconds) { indexedSources.filterNotNull().first() }.orEmpty()
+            val sourceDirNames = getSourceDirNames(sources)
+            renewalSourceDirNames = sourceDirNames
 
             // A stored stub can share its name with an installed source, so a folder can belong to several ids
             val sourceIdsByDirName = sources.groupBy({ provider.getSourceDirName(it).lowercase() }, { it.id })
 
             rootDownloadsDirMutex.withLock {
-                val updatedRootDir = RootDirectory(storageManager.getDownloadsDirectory())
+                val downloadsDir = storageManager.getDownloadsDirectory()
+                val updatedRootDir = RootDirectory(downloadsDir, sourceDirNames = sourceDirNames)
 
                 updatedRootDir.sourceDirs = updatedRootDir.dir?.listFiles().orEmpty()
                     .filter { it.isDirectory && !it.name.isNullOrBlank() }
@@ -460,8 +501,8 @@ class DownloadCache(
         notifyChanges()
     }
 
-    private suspend fun getSources(): List<Source> {
-        return sourceManager.getOnlineSources() + sourceManager.getStubSources()
+    private fun getSourceDirNames(sources: List<Source>): Set<String> {
+        return sources.mapTo(HashSet()) { provider.getSourceDirName(it).lowercase() }
     }
 
     private fun notifyChanges() {
@@ -500,6 +541,8 @@ private class RootDirectory(
     val dir: UniFile?,
     @Volatile
     var sourceDirs: Map<Long, SourceDirectory> = mapOf(),
+    // Last so that an index stored without it still reads, as one that looked for no source
+    val sourceDirNames: Set<String> = emptySet(),
 )
 
 /**
