@@ -4,6 +4,7 @@ import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import mihon.sync.CursorStore
 import mihon.sync.PushResult
@@ -14,6 +15,9 @@ import mihon.sync.SyncMode
 import mihon.sync.SyncOutcome
 import mihon.sync.SyncPull
 import mihon.sync.SyncUsage
+import mihon.sync.UnknownExtensionStore
+import mihon.sync.model.DeviceExtensionsState
+import mihon.sync.model.ExtensionSyncState
 import mihon.sync.model.RecordId
 import mihon.sync.model.RemoteRecord
 import mihon.sync.model.VersionedRecord
@@ -142,9 +146,116 @@ class SyncBetweenDevicesTest {
         c.database.close()
     }
 
+    @Test
+    fun `settings are merged one by one and the account's win at first`() = runTest {
+        a.deviceState.preferences += mapOf("theme" to "dark", "columns" to "3", "device_brightness" to "5")
+        b.deviceState.preferences += mapOf("theme" to "light", "language" to "fr")
+
+        a.sync()
+        b.sync()
+        a.sync()
+
+        val merged = mapOf("theme" to "dark", "columns" to "3", "language" to "fr")
+        a.deviceState.preferences shouldBe merged + ("device_brightness" to "5")
+        b.deviceState.preferences shouldBe merged
+
+        b.deviceState.preferences["theme"] = "light"
+        a.deviceState.preferences -= "columns"
+        b.sync()
+        a.sync()
+        b.sync()
+
+        a.deviceState.preferences shouldBe mapOf("theme" to "light", "language" to "fr", "device_brightness" to "5")
+        b.deviceState.preferences shouldBe mapOf("theme" to "light", "language" to "fr")
+        // The service tells it what it sent itself
+        a.sync()
+        a.sync() shouldBe SyncOutcome.Success(pushed = 0, pulled = 0)
+    }
+
+    @Test
+    fun `a setting a device can't take isn't sent back`() = runTest {
+        a.deviceState.preferences["size"] = "int:1"
+        a.sync()
+        b.deviceState.preferences["size"] = "string:big"
+        b.deviceState.refusedPreference = "size"
+        b.sync()
+        b.sync()
+        a.sync()
+        b.sync()
+
+        a.deviceState.preferences["size"] shouldBe "int:1"
+        b.deviceState.preferences["size"] shouldBe "string:big"
+        b.store.pendingRecords(10) shouldBe emptyList()
+    }
+
+    @Test
+    fun `replacing a device gives it the settings of the account only`() = runTest {
+        a.deviceState.preferences["theme"] = "dark"
+        a.sync()
+        b.deviceState.preferences += mapOf("theme" to "light", "language" to "fr", "device_brightness" to "5")
+
+        b.sync(SyncMode.ReplaceLocal)
+        a.sync()
+
+        b.deviceState.preferences shouldBe mapOf("theme" to "dark", "device_brightness" to "5")
+        a.deviceState.preferences shouldBe mapOf("theme" to "dark")
+    }
+
+    @Test
+    fun `a store of another device is only suggested, until it's removed there`() = runTest {
+        a.insertStore("url", "Store")
+        b.insertStore("mine", "Mine")
+        a.sync()
+        b.sync()
+
+        b.stores() shouldContainExactly listOf("mine")
+        b.extensions.getUnknownStoresAsFlow().first() shouldContainExactly
+            listOf(UnknownExtensionStore(indexUrl = "url", name = "Store", website = "website"))
+
+        b.insertStore("url", "Store")
+        b.sync()
+        b.extensions.getUnknownStoresAsFlow().first() shouldBe emptyList()
+
+        a.sync()
+        a.database.execute("DELETE FROM extension_store WHERE index_url = 'url'")
+        a.sync()
+        b.sync()
+        a.sync()
+        b.stores() shouldContainExactly listOf("mine")
+        b.extensions.getUnknownStoresAsFlow().first() shouldBe emptyList()
+        a.extensions.getUnknownStoresAsFlow().first().map { it.indexUrl } shouldContainExactly listOf("mine")
+    }
+
+    @Test
+    fun `each device tells its extensions to the others`() = runTest {
+        fun state(name: String, version: Long) =
+            DeviceExtensionsState(name, mapOf("ext" to ExtensionSyncState("Ext", "1.$version", version)))
+        a.deviceState.extensions = state("A", 1)
+        b.deviceState.extensions = state("B", 2)
+        a.sync()
+        b.sync()
+        a.sync()
+
+        a.extensions.getOtherDevicesAsFlow().first() shouldContainExactly listOf(state("B", 2))
+        b.extensions.getOtherDevicesAsFlow().first() shouldContainExactly listOf(state("A", 1))
+
+        // Not known for now, which doesn't mean it has none
+        a.deviceState.extensions = null
+        a.sync()
+        b.deviceState.extensions = state("B", 3)
+        b.sync()
+        a.sync()
+
+        a.extensions.getOtherDevicesAsFlow().first() shouldContainExactly listOf(state("B", 3))
+        b.extensions.getOtherDevicesAsFlow().first() shouldContainExactly listOf(state("A", 1))
+    }
+
     private inner class Device {
         val database = TestDatabase.create()
-        val store = SyncLocalStoreImpl(DatabaseBindings.providesDatabase(database.driver))
+        val deviceState = FakeDeviceState()
+        private val databaseBinding = DatabaseBindings.providesDatabase(database.driver)
+        val store = SyncLocalStoreImpl(databaseBinding, deviceState)
+        val extensions = SyncExtensionRepositoryImpl(databaseBinding)
         private val cursor = InMemoryCursor()
 
         @IgnorableReturnValue
@@ -162,6 +273,15 @@ class SyncBetweenDevicesTest {
         fun library() = database
             .rows("SELECT remote_url FROM manga WHERE user_favorite_at IS NOT NULL ORDER BY remote_url")
             .flatten()
+
+        fun insertStore(url: String, name: String) = database.execute(
+            """
+            INSERT INTO extension_store(index_url, name, badge_label, signing_key, contact_website, is_legacy)
+            VALUES ('$url', '$name', '', '', 'website', 0)
+            """,
+        )
+
+        fun stores() = database.rows("SELECT index_url FROM extension_store ORDER BY index_url").flatten()
 
         fun readChapters() =
             database.rows("SELECT remote_url FROM chapter WHERE user_read = 1 ORDER BY remote_url").flatten()

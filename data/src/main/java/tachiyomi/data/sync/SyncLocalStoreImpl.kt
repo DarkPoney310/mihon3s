@@ -9,9 +9,12 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.launch
 import mihon.sync.PendingRecord
 import mihon.sync.PushedRecord
+import mihon.sync.SyncDeviceState
 import mihon.sync.SyncLocalStore
 import mihon.sync.codec.SyncCodec
 import mihon.sync.merge.MergedRecord
@@ -31,22 +34,40 @@ import kotlin.time.Instant
 @ContributesBinding(AppScope::class)
 class SyncLocalStoreImpl(
     private val database: Database,
+    private val deviceState: SyncDeviceState,
 ) : SyncLocalStore {
 
     override suspend fun deviceId(): String = SyncDevices.load(database).thisDevice
 
-    override fun localChanges(): Flow<Unit> = flow {
+    override fun localChanges(): Flow<Unit> = channelFlow {
+        launch {
+            val storeChanges = database.extension_storeQueries.getCount().subscribeToOne()
+            merge(deviceState.changes(), storeChanges).collect { captureDeviceState() }
+        }
+
         var latest = 0L
         database.syncQueries.getLastChange().subscribeToOne().collect { changedAt ->
             // It goes back as changes are pushed
             if (changedAt > latest) {
                 latest = changedAt
-                emit(Unit)
+                send(Unit)
             }
         }
     }
 
-    override suspend fun pendingRecords(limit: Int): List<PendingRecord> = database.transactionWithResult {
+    private suspend fun captureDeviceState() {
+        val extensions = deviceState.extensions()
+        database.transaction {
+            SyncedRecords(database, deviceState, SyncDevices.load(database)).capture(extensions)
+        }
+    }
+
+    override suspend fun pendingRecords(limit: Int): List<PendingRecord> {
+        captureDeviceState()
+        return database.transactionWithResult { readPendingRecords(limit) }
+    }
+
+    private suspend fun readPendingRecords(limit: Int): List<PendingRecord> {
         val devices = SyncDevices.load(database)
         val reader = SyncStateReader(database, devices)
 
@@ -57,7 +78,12 @@ class SyncLocalStoreImpl(
             val id = RecordId(SyncEntity.valueOf(it.entity), it.sync_key)
             pending(tombstone(id, it.deleted_at, devices), it.deleted_at)
         }
-        changed + deleted
+        val left = limit.toLong() - changed.size - deleted.size
+        val others = database.syncQueries.getPendingRecords(left).awaitAsList().map {
+            val id = RecordId(SyncEntity.valueOf(it.entity), it.sync_key)
+            pending(SyncRecord(id, it.payload, deletedAt = null), it.pending_at)
+        }
+        return changed + deleted + others
     }
 
     override suspend fun apply(
@@ -79,6 +105,14 @@ class SyncLocalStoreImpl(
             remote.filter { it.record.id.entity == SyncEntity.MANGA }.forEach {
                 currentCoroutineContext().ensureActive()
                 applyManga(it, merge, devices, reader, writer)
+            }
+
+            val others = remote.filter { it.record.id.entity !in ENTITIES_WITH_TABLES }
+            if (others.isNotEmpty()) {
+                val records = SyncedRecords(database, deviceState, devices)
+                // The user may have changed a setting since the sync began
+                records.capture(extensions = null)
+                others.forEach { applyRecord(it, merge, devices, records) }
             }
             database.syncQueries.setApplying(false)
         }
@@ -135,13 +169,35 @@ class SyncLocalStoreImpl(
         finishApplying(remote, toPush)
     }
 
+    private suspend fun applyRecord(
+        remote: RemoteRecord,
+        merge: (local: SyncRecord?, remote: SyncRecord) -> MergedRecord,
+        devices: SyncDevices,
+        records: SyncedRecords,
+    ) {
+        val id = remote.record.id
+        val isKnown = database.syncQueries.getRemoteVersion(id.entity.name, id.key).awaitAsOneOrNull() != null
+        val local = findTombstone(id, devices) ?: records.readForMerge(remote.record, isKnown)
+        val (toApply, toPush) = merge(local, remote.record)
+        if (toApply != null) records.write(toApply)
+        finishApplying(remote, toPush)
+    }
+
     private suspend fun finishApplying(remote: RemoteRecord, toPush: Boolean) {
         val id = remote.record.id
         setRemoteVersion(id, remote.version)
         if (toPush) return
 
         clearTombstone(id)
-        findLocalId(id)?.let { clearDirty(id.entity, it) }
+        clearPending(id)
+    }
+
+    private suspend fun clearPending(id: RecordId, changedAt: Long = Long.MAX_VALUE) {
+        if (id.entity in ENTITIES_WITH_TABLES) {
+            findLocalId(id)?.let { clearDirty(id.entity, it, changedAt) }
+        } else {
+            database.syncQueries.clearPendingRecord(entity = id.entity.name, syncKey = id.key, changedAt = changedAt)
+        }
     }
 
     override suspend fun markPushed(pushed: List<PushedRecord>) {
@@ -152,13 +208,14 @@ class SyncLocalStoreImpl(
                 if (record.deletedAt != null) {
                     clearTombstone(record.id, pending.changedAt)
                 } else {
-                    findLocalId(record.id)?.let { clearDirty(record.id.entity, it, pending.changedAt) }
+                    clearPending(record.id, pending.changedAt)
                 }
             }
         }
     }
 
     override suspend fun forgetRemote() {
+        captureDeviceState()
         database.syncQueries.forgetRemote().await()
     }
 
@@ -184,6 +241,7 @@ class SyncLocalStoreImpl(
             database.syncQueries.setApplying(true)
             database.syncQueries.clearUserState().await()
             database.syncQueries.setApplying(false)
+            deviceState.setPreferences(deviceState.preferences().mapValues { "" })
         }
     }
 
@@ -226,7 +284,7 @@ class SyncLocalStoreImpl(
         database.syncQueries.clearTombstone(entity = id.entity.name, syncKey = id.key, deletedAt = deletedAt)
     }
 
-    private suspend fun clearDirty(entity: SyncEntity, localId: Long, changedAt: Long = Long.MAX_VALUE) {
+    private suspend fun clearDirty(entity: SyncEntity, localId: Long, changedAt: Long) {
         database.syncQueries.clearDirty(entity = entity.name, localId = localId, changedAt = changedAt)
     }
 
@@ -236,5 +294,9 @@ class SyncLocalStoreImpl(
 
     private suspend fun advanceClock(stamp: Stamp) {
         database.syncQueries.advanceClock(stamp.millis)
+    }
+
+    private companion object {
+        val ENTITIES_WITH_TABLES = setOf(SyncEntity.CATEGORY, SyncEntity.MANGA)
     }
 }

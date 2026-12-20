@@ -57,14 +57,6 @@ CREATE TABLE sync_category(
     ON DELETE CASCADE
 );
 
-CREATE TABLE sync_extension_store(
-    index_url TEXT NOT NULL PRIMARY KEY,
-    modified_at INTEGER NOT NULL,
-    modified_by INTEGER NOT NULL DEFAULT 0,
-    FOREIGN KEY(index_url) REFERENCES extension_store (index_url)
-    ON DELETE CASCADE
-);
-
 CREATE TABLE sync_dirty(
     entity TEXT NOT NULL,
     local_id INTEGER NOT NULL,
@@ -86,6 +78,23 @@ CREATE TABLE sync_remote_version(
     PRIMARY KEY(entity, sync_key)
 );
 
+-- What lives outside of the tables above: extension stores, settings and the extensions of each device. pending_at is
+-- null once the service has it. A store that isn't in sync_seen comes from another device.
+CREATE TABLE sync_record(
+    entity TEXT NOT NULL,
+    sync_key TEXT NOT NULL,
+    payload BLOB NOT NULL,
+    pending_at INTEGER,
+    PRIMARY KEY(entity, sync_key)
+);
+
+-- How these were on this device the last time, to find what changed. The empty key tells they were looked at once.
+CREATE TABLE sync_seen(
+    entity TEXT NOT NULL,
+    sync_key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    PRIMARY KEY(entity, sync_key)
+);
 INSERT OR IGNORE INTO sync_state(id, clock, applying) VALUES (0, 0, 0);
 -- 0 is this device
 INSERT OR IGNORE INTO sync_device(id, device_id) VALUES (0, lower(hex(randomblob(16))));
@@ -459,55 +468,6 @@ BEGIN
     JOIN sync_state S
     WHERE V.entity = 'CATEGORY'
     AND V.sync_key = (SELECT sync_id FROM sync_category WHERE category_id = old.id)
-    ON CONFLICT(entity, sync_key) DO UPDATE SET deleted_at = excluded.deleted_at;
-END;
-
-CREATE TRIGGER sync_extension_store_insert_trigger AFTER INSERT ON extension_store
-WHEN (SELECT applying FROM sync_state) = 0
-BEGIN
-    UPDATE sync_state
-    SET clock = max(clock + 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
-
-    INSERT INTO sync_extension_store(index_url, modified_at)
-    VALUES (new.index_url, (SELECT clock FROM sync_state))
-    ON CONFLICT(index_url) DO UPDATE SET modified_at = excluded.modified_at, modified_by = 0;
-
-    DELETE FROM sync_tombstone
-    WHERE entity = 'EXTENSION_STORE'
-    AND sync_key = new.index_url;
-END;
-
-CREATE TRIGGER sync_extension_store_update_trigger AFTER UPDATE ON extension_store
-WHEN (SELECT applying FROM sync_state) = 0
-AND (old.name IS NOT new.name
-    OR old.badge_label IS NOT new.badge_label
-    OR old.signing_key IS NOT new.signing_key
-    OR old.contact_website IS NOT new.contact_website
-    OR old.contact_discord IS NOT new.contact_discord
-    OR old.is_legacy IS NOT new.is_legacy
-    OR old.extension_list_url IS NOT new.extension_list_url
-    OR old.icon_url IS NOT new.icon_url)
-BEGIN
-    UPDATE sync_state
-    SET clock = max(clock + 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
-
-    INSERT INTO sync_extension_store(index_url, modified_at)
-    VALUES (new.index_url, (SELECT clock FROM sync_state))
-    ON CONFLICT(index_url) DO UPDATE SET modified_at = excluded.modified_at, modified_by = 0;
-END;
-
-CREATE TRIGGER sync_extension_store_delete_trigger AFTER DELETE ON extension_store
-WHEN (SELECT applying FROM sync_state) = 0
-BEGIN
-    UPDATE sync_state
-    SET clock = max(clock + 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
-
-    INSERT INTO sync_tombstone(entity, sync_key, deleted_at)
-    SELECT V.entity, V.sync_key, S.clock
-    FROM sync_remote_version V
-    JOIN sync_state S
-    WHERE V.entity = 'EXTENSION_STORE'
-    AND V.sync_key = old.index_url
     ON CONFLICT(entity, sync_key) DO UPDATE SET deleted_at = excluded.deleted_at;
 END;
 

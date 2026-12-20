@@ -33,7 +33,7 @@ import tachiyomi.data.DatabaseBindings
 class SyncLocalStoreImplTest {
 
     private val database = TestDatabase.create()
-    private val store = SyncLocalStoreImpl(DatabaseBindings.providesDatabase(database.driver))
+    private val store = SyncLocalStoreImpl(DatabaseBindings.providesDatabase(database.driver), FakeDeviceState())
 
     @AfterEach
     fun close() = database.close()
@@ -331,7 +331,7 @@ class SyncLocalStoreImplTest {
         pushed.chapters.values.single().historyClearedUntil shouldBe 900
 
         TestDatabase.create().use { other ->
-            val otherStore = SyncLocalStoreImpl(DatabaseBindings.providesDatabase(other.driver))
+            val otherStore = SyncLocalStoreImpl(DatabaseBindings.providesDatabase(other.driver), FakeDeviceState())
             listOf(remoteManga(mapOf("/chapter/1" to readChapter())), record(pushed)).forEach {
                 otherStore.apply(listOf(RemoteRecord(it, version = 1)), SyncMerge::record)
             }

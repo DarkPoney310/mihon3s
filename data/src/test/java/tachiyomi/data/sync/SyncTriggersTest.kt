@@ -118,7 +118,6 @@ class SyncTriggersTest {
         database.rows("SELECT * FROM sync_manga").shouldBeEmpty()
         database.rows("SELECT * FROM sync_chapter").shouldBeEmpty()
         database.rows("SELECT * FROM sync_track").shouldBeEmpty()
-        database.rows("SELECT * FROM sync_extension_store").shouldBeEmpty()
         database.rows("SELECT * FROM sync_category WHERE modified_at IS NOT NULL").shouldBeEmpty()
         database.rows("SELECT * FROM sync_tombstone").shouldBeEmpty()
         dirty().shouldBeEmpty()
@@ -262,23 +261,6 @@ class SyncTriggersTest {
     }
 
     @Test
-    fun `extension stores are stamped and leave a tombstone once synced`() {
-        insertStore()
-        val addedAt = database.long("SELECT modified_at FROM sync_extension_store")!!
-        database.execute("UPDATE extension_store SET name = name")
-        database.long("SELECT modified_at FROM sync_extension_store") shouldBe addedAt
-        database.execute(
-            "INSERT INTO sync_remote_version(entity, sync_key, version) VALUES ('EXTENSION_STORE', 'url', 1)",
-        )
-
-        database.execute("DELETE FROM extension_store")
-        tombstones() shouldContainExactly listOf("EXTENSION_STORE url")
-        insertStore()
-
-        tombstones().shouldBeEmpty()
-    }
-
-    @Test
     fun `each database gets its own device id`() {
         val deviceId = database.string("SELECT device_id FROM sync_device WHERE id = 0")
 
@@ -302,7 +284,6 @@ class SyncTriggersTest {
         insertTrack()
         database.execute("UPDATE manga_track SET score = 9")
         database.execute("DELETE FROM manga_track")
-        insertStore()
         database.execute("UPDATE extension_store SET name = 'New'")
         database.execute("INSERT INTO sync_remote_version(entity, sync_key, version) VALUES ('MANGA', '7:/manga/2', 1)")
         database.execute(
@@ -322,13 +303,6 @@ class SyncTriggersTest {
             manga_id, tracker_id, remote_id, remote_url, title, last_chapter_read, total_chapters, status, score
         )
         VALUES (1, 2, 3, '', '', 0, 0, 1, 0)
-        """,
-    )
-
-    private fun insertStore() = database.execute(
-        """
-        INSERT INTO extension_store(index_url, name, badge_label, signing_key, contact_website, is_legacy)
-        VALUES ('url', 'Store', '', '', '', 0)
         """,
     )
 

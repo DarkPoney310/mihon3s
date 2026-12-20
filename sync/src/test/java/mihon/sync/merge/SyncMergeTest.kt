@@ -302,6 +302,24 @@ class SyncMergeTest {
         SyncMerge.record(new.copyDeleted(Stamp(1, "b")), new) shouldBe MergedRecord(toApply = new, toPush = false)
     }
 
+    @Test
+    fun `settings records are merged too`() {
+        fun record(vararg values: Pair<String, Stamped<String>>) = SyncRecord(
+            id = RecordId(SyncEntity.PREFERENCES, "app"),
+            payload = SyncCodec.encode(PreferencesSyncState(mapOf(*values))),
+            deletedAt = null,
+        )
+        val local = record("theme" to Stamped("dark", Stamp(2, "a")), "old" to Stamped("1", Stamp(1, "a")))
+        val remote = record("old" to Stamped("2", Stamp(2, "b")))
+
+        val (toApply, toPush) = SyncMerge.record(local, remote)
+
+        SyncCodec.decodePreferences(toApply!!.payload).values.mapValues { it.value.value } shouldBe
+            mapOf("theme" to "dark", "old" to "2")
+        toPush shouldBe true
+        SyncMerge.record(toApply, toApply) shouldBe MergedRecord(toApply = null, toPush = false)
+    }
+
     private fun record(manga: MangaSyncState) =
         SyncRecord(RecordId(SyncEntity.MANGA, "1:/manga"), SyncCodec.encode(manga), deletedAt = null)
 

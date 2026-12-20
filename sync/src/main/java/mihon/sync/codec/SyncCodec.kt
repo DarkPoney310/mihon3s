@@ -33,9 +33,9 @@ object SyncCodec {
 
     fun decodeExtensionStore(bytes: ByteArray): Stamped<ExtensionStoreSyncState> = decode(serializer(), bytes)
 
-    fun encode(state: DeviceExtensionsState): ByteArray = encode(serializer(), state)
+    fun encodeDeviceExtensions(state: Stamped<DeviceExtensionsState>): ByteArray = encode(serializer(), state)
 
-    fun decodeDeviceExtensions(bytes: ByteArray): DeviceExtensionsState = decode(serializer(), bytes)
+    fun decodeDeviceExtensions(bytes: ByteArray): Stamped<DeviceExtensionsState> = decode(serializer(), bytes)
 
     fun encode(state: PreferencesSyncState): ByteArray = encode(serializer(), state)
 

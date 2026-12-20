@@ -34,10 +34,12 @@ object SyncMerge {
         }
     }
 
-    private fun lastChange(record: SyncRecord): Stamp = record.deletedAt ?: when (record.id.entity) {
+    fun lastChange(record: SyncRecord): Stamp = record.deletedAt ?: when (record.id.entity) {
         SyncEntity.MANGA -> SyncCodec.decodeManga(record.payload).stamps().max()
         SyncEntity.CATEGORY -> SyncCodec.decodeCategory(record.payload).at
-        else -> error("${record.id.entity} isn't synced")
+        SyncEntity.EXTENSION_STORE -> SyncCodec.decodeExtensionStore(record.payload).at
+        SyncEntity.DEVICE_EXTENSIONS -> SyncCodec.decodeDeviceExtensions(record.payload).at
+        SyncEntity.PREFERENCES -> SyncCodec.decodePreferences(record.payload).values.values.maxOf { it.at }
     }
 
     private fun mergeStates(local: SyncRecord, remote: SyncRecord): MergedRecord = when (local.id.entity) {
@@ -52,16 +54,33 @@ object SyncMerge {
                 toPush = !merged.hasSameUserState(manga(null, remoteManga)),
             )
         }
-        SyncEntity.CATEGORY -> {
-            val localCategory = SyncCodec.decodeCategory(local.payload)
-            val remoteCategory = SyncCodec.decodeCategory(remote.payload)
-            val merged = category(localCategory, remoteCategory)
+        SyncEntity.CATEGORY -> mergeLatest(local, remote, SyncCodec::decodeCategory)
+        SyncEntity.EXTENSION_STORE -> mergeLatest(local, remote, SyncCodec::decodeExtensionStore)
+        SyncEntity.DEVICE_EXTENSIONS -> mergeLatest(local, remote, SyncCodec::decodeDeviceExtensions)
+        SyncEntity.PREFERENCES -> {
+            val localPreferences = SyncCodec.decodePreferences(local.payload)
+            val remotePreferences = SyncCodec.decodePreferences(remote.payload)
+            val merged = preferences(localPreferences, remotePreferences)
             MergedRecord(
-                toApply = remote.takeUnless { merged == localCategory },
-                toPush = merged != remoteCategory,
+                toApply = SyncRecord(local.id, SyncCodec.encode(merged), deletedAt = null)
+                    .takeUnless { merged == localPreferences },
+                toPush = merged != remotePreferences,
             )
         }
-        else -> error("${local.id.entity} isn't synced")
+    }
+
+    private fun <T> mergeLatest(
+        local: SyncRecord,
+        remote: SyncRecord,
+        decode: (ByteArray) -> Stamped<T>,
+    ): MergedRecord {
+        val localState = decode(local.payload)
+        val remoteState = decode(remote.payload)
+        val merged = latest(localState, remoteState)
+        return MergedRecord(
+            toApply = remote.takeUnless { merged == localState },
+            toPush = merged != remoteState,
+        )
     }
 
     /** At least one side must be known. */

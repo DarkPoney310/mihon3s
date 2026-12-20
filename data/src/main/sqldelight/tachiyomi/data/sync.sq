@@ -63,14 +63,6 @@ CREATE TABLE sync_category(
     ON DELETE CASCADE
 );
 
-CREATE TABLE sync_extension_store(
-    index_url TEXT NOT NULL PRIMARY KEY,
-    modified_at INTEGER NOT NULL,
-    modified_by INTEGER NOT NULL DEFAULT 0,
-    FOREIGN KEY(index_url) REFERENCES extension_store (index_url)
-    ON DELETE CASCADE
-);
-
 CREATE TABLE sync_dirty(
     entity TEXT NOT NULL,
     local_id INTEGER NOT NULL,
@@ -92,6 +84,23 @@ CREATE TABLE sync_remote_version(
     PRIMARY KEY(entity, sync_key)
 );
 
+-- What lives outside of the tables above: extension stores, settings and the extensions of each device. pending_at is
+-- null once the service has it. A store that isn't in sync_seen comes from another device.
+CREATE TABLE sync_record(
+    entity TEXT NOT NULL,
+    sync_key TEXT NOT NULL,
+    payload BLOB NOT NULL,
+    pending_at INTEGER,
+    PRIMARY KEY(entity, sync_key)
+);
+
+-- How these were on this device the last time, to find what changed. The empty key tells they were looked at once.
+CREATE TABLE sync_seen(
+    entity TEXT NOT NULL,
+    sync_key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    PRIMARY KEY(entity, sync_key)
+);
 INSERT OR IGNORE INTO sync_state(id, clock, applying) VALUES (0, 0, 0);
 -- 0 is this device
 INSERT OR IGNORE INTO sync_device(id, device_id) VALUES (0, lower(hex(randomblob(16))));
@@ -464,55 +473,6 @@ BEGIN
     ON CONFLICT(entity, sync_key) DO UPDATE SET deleted_at = excluded.deleted_at;
 END;
 
-CREATE TRIGGER sync_extension_store_insert_trigger AFTER INSERT ON extension_store
-WHEN (SELECT applying FROM sync_state) = 0
-BEGIN
-    UPDATE sync_state
-    SET clock = max(clock + 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
-
-    INSERT INTO sync_extension_store(index_url, modified_at)
-    VALUES (new.index_url, (SELECT clock FROM sync_state))
-    ON CONFLICT(index_url) DO UPDATE SET modified_at = excluded.modified_at, modified_by = 0;
-
-    DELETE FROM sync_tombstone
-    WHERE entity = 'EXTENSION_STORE'
-    AND sync_key = new.index_url;
-END;
-
-CREATE TRIGGER sync_extension_store_update_trigger AFTER UPDATE ON extension_store
-WHEN (SELECT applying FROM sync_state) = 0
-AND (old.name IS NOT new.name
-    OR old.badge_label IS NOT new.badge_label
-    OR old.signing_key IS NOT new.signing_key
-    OR old.contact_website IS NOT new.contact_website
-    OR old.contact_discord IS NOT new.contact_discord
-    OR old.is_legacy IS NOT new.is_legacy
-    OR old.extension_list_url IS NOT new.extension_list_url
-    OR old.icon_url IS NOT new.icon_url)
-BEGIN
-    UPDATE sync_state
-    SET clock = max(clock + 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
-
-    INSERT INTO sync_extension_store(index_url, modified_at)
-    VALUES (new.index_url, (SELECT clock FROM sync_state))
-    ON CONFLICT(index_url) DO UPDATE SET modified_at = excluded.modified_at, modified_by = 0;
-END;
-
-CREATE TRIGGER sync_extension_store_delete_trigger AFTER DELETE ON extension_store
-WHEN (SELECT applying FROM sync_state) = 0
-BEGIN
-    UPDATE sync_state
-    SET clock = max(clock + 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
-
-    INSERT INTO sync_tombstone(entity, sync_key, deleted_at)
-    SELECT V.entity, V.sync_key, S.clock
-    FROM sync_remote_version V
-    JOIN sync_state S
-    WHERE V.entity = 'EXTENSION_STORE'
-    AND V.sync_key = old.index_url
-    ON CONFLICT(entity, sync_key) DO UPDATE SET deleted_at = excluded.deleted_at;
-END;
-
 -- A manga deleted then changed again is back
 CREATE TRIGGER sync_dirty_insert_trigger AFTER INSERT ON sync_dirty
 WHEN new.entity = 'MANGA'
@@ -526,6 +486,15 @@ END;
 advanceClock:
 UPDATE sync_state
 SET clock = max(clock, :clock);
+
+-- Moves the clock for a change made now
+tick:
+UPDATE sync_state
+SET clock = max(clock + 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
+
+getClock:
+SELECT clock
+FROM sync_state;
 
 setApplying:
 UPDATE sync_state
@@ -549,6 +518,9 @@ FROM (
     UNION ALL
     SELECT deleted_at
     FROM sync_tombstone
+    UNION ALL
+    SELECT pending_at
+    FROM sync_record
 );
 
 getDirty:
@@ -577,6 +549,11 @@ FROM sync_tombstone
 WHERE entity = :entity
 AND sync_key = :syncKey;
 
+insertTombstone:
+INSERT INTO sync_tombstone(entity, sync_key, deleted_at)
+VALUES (:entity, :syncKey, :deletedAt)
+ON CONFLICT(entity, sync_key) DO UPDATE SET deleted_at = excluded.deleted_at;
+
 clearTombstone:
 DELETE FROM sync_tombstone
 WHERE entity = :entity
@@ -593,6 +570,73 @@ setRemoteVersion:
 INSERT INTO sync_remote_version(entity, sync_key, version)
 VALUES (:entity, :syncKey, :version)
 ON CONFLICT(entity, sync_key) DO UPDATE SET version = excluded.version;
+
+getRecord:
+SELECT payload
+FROM sync_record
+WHERE entity = :entity
+AND sync_key = :syncKey;
+
+getPendingRecords:
+SELECT entity, sync_key, payload, pending_at
+FROM sync_record
+WHERE pending_at IS NOT NULL
+ORDER BY pending_at
+LIMIT :limit;
+
+-- The extensions of the other devices
+getOtherDevices:
+SELECT payload
+FROM sync_record
+WHERE entity = 'DEVICE_EXTENSIONS'
+AND sync_key != (SELECT device_id FROM sync_device WHERE id = 0)
+ORDER BY sync_key;
+
+-- The stores other devices have and this one doesn't
+getUnknownStores:
+SELECT sync_key, payload
+FROM sync_record
+WHERE entity = 'EXTENSION_STORE'
+AND NOT EXISTS (SELECT 1 FROM extension_store WHERE index_url = sync_key)
+ORDER BY sync_key;
+
+-- Leaves it pending when it is
+setRecord:
+INSERT INTO sync_record(entity, sync_key, payload)
+VALUES (:entity, :syncKey, :payload)
+ON CONFLICT(entity, sync_key) DO UPDATE SET payload = excluded.payload;
+
+setPendingRecord:
+INSERT INTO sync_record(entity, sync_key, payload, pending_at)
+VALUES (:entity, :syncKey, :payload, (SELECT clock FROM sync_state))
+ON CONFLICT(entity, sync_key) DO UPDATE SET payload = excluded.payload, pending_at = excluded.pending_at;
+
+clearPendingRecord:
+UPDATE sync_record
+SET pending_at = NULL
+WHERE entity = :entity
+AND sync_key = :syncKey
+AND pending_at <= :changedAt;
+
+deleteRecord:
+DELETE FROM sync_record
+WHERE entity = :entity
+AND sync_key = :syncKey;
+
+getSeen:
+SELECT sync_key, value
+FROM sync_seen
+WHERE entity = :entity;
+
+setSeen:
+INSERT INTO sync_seen(entity, sync_key, value)
+VALUES (:entity, :syncKey, :value)
+ON CONFLICT(entity, sync_key) DO UPDATE SET value = excluded.value;
+
+deleteSeen:
+DELETE FROM sync_seen
+WHERE entity = :entity
+AND sync_key = :syncKey;
 
 getCategoryById:
 SELECT C.id, C.name, C.`order`, C.flags, S.sync_id, S.modified_at, S.modified_by
@@ -840,6 +884,18 @@ forgetRemote {
     WHERE user_favorite_at IS NOT NULL
     OR EXISTS (SELECT 1 FROM history WHERE history.manga_id = manga.id)
     OR EXISTS (SELECT 1 FROM sync_manga WHERE sync_manga.manga_id = manga.id);
+
+    DELETE FROM sync_record
+    WHERE entity = 'DEVICE_EXTENSIONS'
+    AND sync_key != (SELECT device_id FROM sync_device WHERE id = 0);
+
+    DELETE FROM sync_record
+    WHERE entity = 'EXTENSION_STORE'
+    AND sync_key NOT IN (SELECT sync_key FROM sync_seen WHERE entity = 'EXTENSION_STORE');
+
+    UPDATE sync_record
+    SET pending_at = (SELECT clock FROM sync_state)
+    WHERE pending_at IS NULL;
 }
 
 markHistoryPending:
@@ -900,4 +956,7 @@ clearUserState {
     DELETE FROM sync_dirty;
     DELETE FROM sync_tombstone;
     DELETE FROM sync_remote_version;
+    DELETE FROM sync_record WHERE entity = 'PREFERENCES';
+    DELETE FROM sync_seen WHERE entity = 'PREFERENCES' AND sync_key != '';
+    UPDATE sync_record SET pending_at = (SELECT clock FROM sync_state) WHERE pending_at IS NULL;
 }

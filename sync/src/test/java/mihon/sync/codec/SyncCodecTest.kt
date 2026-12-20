@@ -7,6 +7,7 @@ import mihon.sync.model.CategorySyncState
 import mihon.sync.model.ChapterSyncState
 import mihon.sync.model.DeviceExtensionsState
 import mihon.sync.model.ExtensionStoreSyncState
+import mihon.sync.model.ExtensionSyncState
 import mihon.sync.model.HistorySyncState
 import mihon.sync.model.MangaSyncState
 import mihon.sync.model.MangaUserFields
@@ -92,24 +93,18 @@ class SyncCodecTest {
         val at = Stamp(1_766_000_000_000, "a")
         val category = Stamped(CategorySyncState(name = "Action", order = 0, flags = 0), at)
         val store = Stamped(
-            ExtensionStoreSyncState(
-                name = "Store",
-                badgeLabel = "S",
-                signingKey = "key",
-                contactWebsite = "https://example.com",
-                contactDiscord = null,
-                isLegacy = false,
-                extensionListUrl = null,
-                iconUrl = "https://example.com/icon.png",
-            ),
+            ExtensionStoreSyncState(name = "Store", website = "https://example.com"),
             at,
         )
-        val extensions = DeviceExtensionsState("Pixel", mapOf("com.example.one" to 12L))
+        val extensions = Stamped(
+            DeviceExtensionsState("Pixel", mapOf("com.example.one" to ExtensionSyncState("One", "1.2", 12, "url"))),
+            at,
+        )
         val preferences = PreferencesSyncState(mapOf("theme" to Stamped("", at)))
 
         SyncCodec.decodeCategory(SyncCodec.encodeCategory(category)) shouldBe category
         SyncCodec.decodeExtensionStore(SyncCodec.encodeExtensionStore(store)) shouldBe store
-        SyncCodec.decodeDeviceExtensions(SyncCodec.encode(extensions)) shouldBe extensions
+        SyncCodec.decodeDeviceExtensions(SyncCodec.encodeDeviceExtensions(extensions)) shouldBe extensions
         SyncCodec.decodePreferences(SyncCodec.encode(preferences)) shouldBe preferences
         SyncCodec.decodePreferences(SyncCodec.encode(PreferencesSyncState())) shouldBe PreferencesSyncState()
     }
