@@ -9,6 +9,12 @@ android {
     namespace = "mihon.sync"
 }
 
+kotlin {
+    compilerOptions {
+        freeCompilerArgs.add("-opt-in=kotlinx.serialization.ExperimentalSerializationApi")
+    }
+}
+
 dependencies {
     implementation(libs.bundles.kotlinx.coroutines)
     implementation(libs.bundles.serialization)
