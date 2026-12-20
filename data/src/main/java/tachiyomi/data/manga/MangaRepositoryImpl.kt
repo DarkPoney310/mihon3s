@@ -130,8 +130,9 @@ class MangaRepositoryImpl(
     }
 
     override suspend fun setMangaCategories(mangaId: Long, categoryIds: List<Long>) {
+        // Rows that stay are left alone, as sync takes each change for a new choice of the user
         database.transaction {
-            database.manga_categoryQueries.deleteMangaCategoryByMangaId(mangaId)
+            database.manga_categoryQueries.deleteMangaCategoriesNotIn(mangaId, categoryIds)
             categoryIds.forEach { categoryId ->
                 database.manga_categoryQueries.insert(mangaId = mangaId, categoryId = categoryId)
             }
