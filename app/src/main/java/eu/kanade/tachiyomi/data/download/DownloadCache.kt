@@ -51,8 +51,7 @@ import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.protobuf.ProtoBuf
 import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
-import tachiyomi.core.common.storage.extension
-import tachiyomi.core.common.storage.nameWithoutExtension
+import tachiyomi.core.common.storage.listFilesWithType
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
@@ -446,30 +445,32 @@ class DownloadCache(
                 val downloadsDir = storageManager.getDownloadsDirectory()
                 val updatedRootDir = RootDirectory(downloadsDir, sourceDirNames = sourceDirNames)
 
-                updatedRootDir.sourceDirs = updatedRootDir.dir?.listFiles().orEmpty()
-                    .filter { it.isDirectory && !it.name.isNullOrBlank() }
+                updatedRootDir.sourceDirs = updatedRootDir.dir?.listFilesWithType(context).orEmpty()
+                    .filter { it.isDirectory && it.name.isNotBlank() }
                     .flatMap { dir ->
-                        val sourceDir = SourceDirectory(dir)
-                        sourceIdsByDirName[dir.name!!.lowercase()].orEmpty().map { it to sourceDir }
+                        val sourceIds = sourceIdsByDirName[dir.name.lowercase()].orEmpty()
+                        if (sourceIds.isEmpty()) return@flatMap emptyList()
+                        val sourceDir = SourceDirectory(dir.file)
+                        sourceIds.map { it to sourceDir }
                     }
                     .toMap()
 
                 updatedRootDir.sourceDirs.values.distinct().map { sourceDir ->
                     async {
-                        sourceDir.mangaDirs = sourceDir.dir?.listFiles().orEmpty()
-                            .filter { it.isDirectory && !it.name.isNullOrBlank() }
-                            .associate { it.name!! to MangaDirectory(it) }
+                        sourceDir.mangaDirs = sourceDir.dir?.listFilesWithType(context).orEmpty()
+                            .filter { it.isDirectory && it.name.isNotBlank() }
+                            .associate { it.name to MangaDirectory(it.file) }
 
                         sourceDir.mangaDirs.values.forEach { mangaDir ->
-                            val chapterDirs = mangaDir.dir?.listFiles().orEmpty()
+                            val chapterDirs = mangaDir.dir?.listFilesWithType(context).orEmpty()
                                 .mapNotNull {
                                     when {
                                         // Ignore incomplete downloads
-                                        it.name?.endsWith(Downloader.TMP_DIR_SUFFIX) == true -> null
+                                        it.name.endsWith(Downloader.TMP_DIR_SUFFIX) -> null
                                         // Folder of images
                                         it.isDirectory -> it.name
                                         // CBZ files
-                                        it.isFile && it.extension == "cbz" -> it.nameWithoutExtension
+                                        it.name.endsWith(".cbz") -> it.name.removeSuffix(".cbz")
                                         // Anything else is irrelevant
                                         else -> null
                                     }
