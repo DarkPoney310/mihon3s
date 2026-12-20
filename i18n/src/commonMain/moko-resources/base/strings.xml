@@ -1101,6 +1101,8 @@
     <string name="sync_extension_used_on">On %s</string>
     <string name="sync_extension_no_store">None of your extension stores has it</string>
     <string name="sync_extension_install_failed">Couldn\'t install it</string>
+    <string name="sync_store_offer_title">Extension store of your other devices</string>
+    <string name="sync_store_offer_text">Add it here to see and install the extensions your other devices get from it? Only add stores you trust.</string>
 
     <!-- Sync notifications -->
     <string name="sync_storage_title">Sync storage %d%% full</string>

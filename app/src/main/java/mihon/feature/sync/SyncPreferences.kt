@@ -73,6 +73,11 @@ class SyncPreferences(
     val reducedHistory: Preference<Boolean> = preferenceStore.getBoolean(
         Preference.appStateKey("sync_reduced_history"),
     )
+
+    /** Index URLs of the stores of other devices the user put off adding, so they aren't offered again. */
+    val postponedStores: Preference<Set<String>> = preferenceStore.getStringSet(
+        Preference.appStateKey("sync_postponed_stores"),
+    )
 }
 
 enum class HistoryRetention(val duration: Duration?) {

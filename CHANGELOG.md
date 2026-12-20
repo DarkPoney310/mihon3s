@@ -14,6 +14,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 ### Added
 - Add sync between your devices through your own free Supabase project (Settings → Sync), for the library, categories, reading progress, history, tracker links and settings
   - List the extensions and extension stores of your other devices that are missing, to install them in a tap
+  - Ask to add an extension store of your other devices as soon as it shows up
   - Offer to set it up when the app is opened for the first time
 - Add experimental high quality reader renderer (Settings → Advanced → Use high quality renderer) with better image scaling, page transition animations, dual page view and display cutout handling ([@wwww-wwww](https://github.com/wwww-wwww)) ([#3388](https://github.com/mihonapp/mihon/pull/3388))
   - Match background and transition page colors to the old reader ([@AntsyLich](https://github.com/AntsyLich)) ([#3765](https://github.com/mihonapp/mihon/pull/3765))

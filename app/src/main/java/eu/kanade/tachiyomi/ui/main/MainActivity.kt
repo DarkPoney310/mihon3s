@@ -133,6 +133,7 @@ import mihon.core.navigation.rememberPredictiveBackNavEntryDecorator
 import mihon.core.navigation.rememberTwoPaneSettingsSceneStrategy
 import mihon.data.cache.ChapterCache
 import mihon.domain.database.repository.DatabaseRepository
+import mihon.feature.sync.ExtensionStoreOfferDialog
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.automirroredrounded.OpenInNew
 import mihon.icons.materialsymbols.roundedfilled.VolunteerActivism
@@ -362,6 +363,7 @@ class MainActivity : BaseActivity() {
                     ShowOnboarding()
                     ShowDonationCampaign()
                 }
+                ExtensionStoreOfferDialog()
             }
         }
 
