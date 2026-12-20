@@ -5,6 +5,7 @@ import android.net.ConnectivityManager.NetworkCallback
 import android.net.Network
 import android.net.NetworkCapabilities
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 
 data class NetworkState(
@@ -23,4 +24,15 @@ fun Context.activeNetworkState(): NetworkState {
         isValidated = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) ?: false,
         isWifi = wifiManager.isWifiEnabled && capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ?: false,
     )
+}
+
+/** Emits at first if there is a network, and then each time another one takes over or it comes back. */
+fun Context.networkAvailableAsFlow(): Flow<Unit> = callbackFlow {
+    val callback = object : NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            trySend(Unit)
+        }
+    }
+    connectivityManager.registerDefaultNetworkCallback(callback)
+    awaitClose { connectivityManager.unregisterNetworkCallback(callback) }
 }

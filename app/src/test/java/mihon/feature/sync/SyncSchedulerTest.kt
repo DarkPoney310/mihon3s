@@ -1,12 +1,14 @@
 package mihon.feature.sync
 
 import android.content.Context
+import eu.kanade.tachiyomi.util.system.networkAvailableAsFlow
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkObject
+import io.mockk.mockkStatic
 import io.mockk.runs
 import io.mockk.unmockkAll
 import io.mockk.verify
@@ -41,6 +43,7 @@ class SyncSchedulerTest {
     )
     private val localChanges = MutableSharedFlow<Unit>()
     private val remoteWrites = MutableSharedFlow<Unit>()
+    private val networks = MutableSharedFlow<Unit>(replay = 1)
     private var remoteChanges: Flow<Unit> = flow {
         listeners++
         try {
@@ -58,6 +61,9 @@ class SyncSchedulerTest {
         mockkObject(SyncWorker.Companion)
         every { SyncWorker.setupTask(any(), any()) } just runs
         every { SyncWorker.startNow(any()) } just runs
+        mockkStatic(Context::networkAvailableAsFlow)
+        every { context.networkAvailableAsFlow() } returns networks
+        networks.tryEmit(Unit) shouldBe true
     }
 
     @AfterEach
@@ -103,6 +109,18 @@ class SyncSchedulerTest {
         remoteWrites.emit(Unit)
         runCurrent()
         syncs shouldBe 2
+    }
+
+    @Test
+    fun `the network coming back triggers a sync and listens again`() = scheduling { scheduler ->
+        scheduler.onAppForeground()
+        runCurrent()
+
+        networks.emit(Unit)
+        runCurrent()
+
+        syncs shouldBe 2
+        listeners shouldBe 1
     }
 
     @Test

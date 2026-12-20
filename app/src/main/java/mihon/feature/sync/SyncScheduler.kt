@@ -4,6 +4,7 @@ import android.content.Context
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import eu.kanade.tachiyomi.util.system.networkAvailableAsFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -67,10 +68,13 @@ class SyncScheduler(
         // The process can also start in the background, where there is nothing to do yet
         isForeground.dropWhile { !it }.collectLatest { isForeground ->
             if (isForeground) {
-                requests.send(Unit)
-                accountManager.getConnector(account).remoteChanges()
-                    .catch { logcat(LogPriority.WARN, it) { "Stopped listening to the sync service" } }
-                    .collect { requests.send(Unit) }
+                // Waiting for the next attempt to connect would keep changes for up to a minute after being offline
+                context.networkAvailableAsFlow().collectLatest {
+                    requests.send(Unit)
+                    accountManager.getConnector(account).remoteChanges()
+                        .catch { logcat(LogPriority.WARN, it) { "Stopped listening to the sync service" } }
+                        .collect { requests.send(Unit) }
+                }
             } else {
                 // The process may not live long enough to push the last changes by itself
                 SyncWorker.startNow(context)
