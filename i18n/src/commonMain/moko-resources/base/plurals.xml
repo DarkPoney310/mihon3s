@@ -135,6 +135,11 @@
         <item quantity="other">Chapter %1$s and %2$d more</item>
     </plurals>
 
+    <plurals name="updates_more_chapters">
+        <item quantity="one">%1$d more</item>
+        <item quantity="other">%1$d more</item>
+    </plurals>
+
     <plurals name="clear_database_source_item_count">
         <item quantity="one">%1$d non-library entry in database</item>
         <item quantity="other">%1$d non-library entries in database</item>

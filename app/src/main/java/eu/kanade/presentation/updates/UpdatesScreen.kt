@@ -24,6 +24,7 @@ import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.manga.components.ChapterDownloadAction
 import eu.kanade.presentation.manga.components.MangaBottomActionMenu
 import eu.kanade.tachiyomi.data.download.model.Download
+import eu.kanade.tachiyomi.ui.updates.UpdatesGroupKey
 import eu.kanade.tachiyomi.ui.updates.UpdatesItem
 import eu.kanade.tachiyomi.ui.updates.UpdatesViewModel
 import kotlinx.coroutines.delay
@@ -60,6 +61,7 @@ fun UpdateScreen(
     onMultiMarkAsReadClicked: (List<UpdatesItem>, read: Boolean) -> Unit,
     onMultiDeleteClicked: (List<UpdatesItem>) -> Unit,
     onUpdateSelected: (UpdatesItem, Boolean, Boolean) -> Unit,
+    onToggleGroup: (UpdatesGroupKey) -> Unit,
     onOpenChapter: (UpdatesItem) -> Unit,
     onFilterClicked: () -> Unit,
     hasActiveFilters: Boolean,
@@ -140,6 +142,7 @@ fun UpdateScreen(
                                 uiModels = state.getUiModel(),
                                 selectionMode = state.selectionMode,
                                 onUpdateSelected = onUpdateSelected,
+                                onToggleGroup = onToggleGroup,
                                 onClickCover = onClickCover,
                                 onClickUpdate = onOpenChapter,
                                 onDownloadChapter = onDownloadChapter,
@@ -249,5 +252,19 @@ private fun UpdatesBottomBar(
 
 sealed interface UpdatesUiModel {
     data class Header(val date: LocalDate) : UpdatesUiModel
-    data class Item(val item: UpdatesItem) : UpdatesUiModel
+
+    /**
+     * @property group the collapsible group this chapter stands for, or null when it's on its own or an extra of one.
+     */
+    data class Item(
+        val item: UpdatesItem,
+        val group: Group? = null,
+        val isExtra: Boolean = false,
+    ) : UpdatesUiModel
+
+    data class Group(
+        val key: UpdatesGroupKey,
+        val extraCount: Int,
+        val expanded: Boolean,
+    )
 }

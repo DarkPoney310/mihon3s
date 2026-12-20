@@ -96,6 +96,8 @@ class UpdatesViewModel(
     private val selectedPositions: Array<Int> = arrayOf(-1, -1)
     private val selectedChapterIds = MutableStateFlow(emptySet<Long>())
 
+    private val expandedGroups = MutableStateFlow(emptySet<UpdatesGroupKey>())
+
     private val dialog = MutableStateFlow<Dialog?>(null)
 
     private val downloadStates = MutableStateFlow(emptyMap<Long, Download.State>())
@@ -185,6 +187,7 @@ class UpdatesViewModel(
         updates
             .toUpdateItems()
             .applyFilters(itemPreferences)
+            .sortedByGroup()
     }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope + subscriberGate, SharingStarted.Eagerly, null)
@@ -213,6 +216,7 @@ class UpdatesViewModel(
             dialog = dialog,
         )
     }
+        .combine(expandedGroups) { state, expandedKeys -> state.copy(expandedGroups = expandedKeys) }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope + subscriberGate, subscriberGate.whileSubscribed(5.seconds), State())
 
@@ -255,6 +259,10 @@ class UpdatesViewModel(
                     downloadProgressProvider = { downloadProgress[update.chapterId] ?: 0 },
                 )
             }
+    }
+
+    fun toggleGroup(key: UpdatesGroupKey) {
+        expandedGroups.update { if (key in it) it - key else it + key }
     }
 
     suspend fun updateLibrary(): Boolean {
@@ -408,7 +416,11 @@ class UpdatesViewModel(
                     range = IntRange.EMPTY
                 }
 
-                range.forEach { newSelection.add(items[it].update.chapterId) }
+                // Chapters of collapsed groups aren't on screen, so they'd be selected without the user knowing
+                val visibleChapterIds = state.value.getVisibleChapterIds()
+                range
+                    .map { items[it].update.chapterId }
+                    .filterTo(newSelection) { it in visibleChapterIds }
             }
         } else if (!fromLongPress) {
             if (!selected) {
@@ -500,6 +512,7 @@ class UpdatesViewModel(
         val isLoading: Boolean = true,
         val hasActiveFilters: Boolean = false,
         val items: List<UpdatesItem> = listOf(),
+        val expandedGroups: Set<UpdatesGroupKey> = emptySet(),
         val dialog: Dialog? = null,
     ) {
         val selected = items.filter { it.selected }
@@ -507,7 +520,8 @@ class UpdatesViewModel(
 
         fun getUiModel(): List<UpdatesUiModel> {
             return items
-                .map { UpdatesUiModel.Item(it) }
+                .groupBy { it.groupKey }
+                .flatMap { (key, groupItems) -> getGroupUiModel(key, groupItems) }
                 .insertSeparators { before, after ->
                     val beforeDate = before?.item?.update?.dateFetch?.toLocalDate()
                     val afterDate = after?.item?.update?.dateFetch?.toLocalDate()
@@ -517,6 +531,30 @@ class UpdatesViewModel(
                         else -> null
                     }
                 }
+        }
+
+        private fun getGroupUiModel(key: UpdatesGroupKey, groupItems: List<UpdatesItem>): List<UpdatesUiModel.Item> {
+            val newest = groupItems.first()
+            if (groupItems.size == 1) return listOf(UpdatesUiModel.Item(newest))
+
+            val group = UpdatesUiModel.Group(
+                key = key,
+                extraCount = groupItems.size - 1,
+                expanded = key in expandedGroups,
+            )
+            if (!group.expanded) {
+                val nextToRead = groupItems.lastOrNull { !it.update.read } ?: newest
+                return listOf(UpdatesUiModel.Item(nextToRead, group = group))
+            }
+
+            val extraRows = groupItems.drop(1).map { UpdatesUiModel.Item(it, isExtra = true) }
+            return listOf(UpdatesUiModel.Item(newest, group = group)) + extraRows
+        }
+
+        fun getVisibleChapterIds(): Set<Long> {
+            return getUiModel()
+                .filterIsInstance<UpdatesUiModel.Item>()
+                .mapTo(HashSet()) { it.item.update.chapterId }
         }
     }
 
