@@ -24,8 +24,8 @@ class UniFileExtensionsTest {
     }
 
     @Test
-    fun `lists the names and types of a document tree in one query`() {
-        val treeUri = mockk<Uri>()
+    fun `lists the names, types and dates of a document tree in one query`() {
+        val treeUri = mockk<Uri> { every { authority } returns "com.android.externalstorage.documents" }
         val childrenUri = mockk<Uri>()
         mockkStatic(DocumentsContract::class)
         every { DocumentsContract.isTreeUri(treeUri) } returns true
@@ -34,13 +34,14 @@ class UniFileExtensionsTest {
         every { DocumentsContract.buildDocumentUriUsingTree(treeUri, any()) } returns mockk()
 
         val rows = listOf(
-            listOf("root/Chapter 1", "Chapter 1", Document.MIME_TYPE_DIR),
-            listOf("root/Chapter 2.cbz", "Chapter 2.cbz", "application/vnd.comicbook+zip"),
+            listOf("root/Chapter 1", "Chapter 1", Document.MIME_TYPE_DIR, 1L),
+            listOf("root/Chapter 2.cbz", "Chapter 2.cbz", "application/vnd.comicbook+zip", 2L),
         )
         var row = -1
         val cursor = mockk<Cursor>(relaxed = true) {
             every { moveToNext() } answers { ++row < rows.size }
-            every { getString(any()) } answers { rows[row][firstArg()] }
+            every { getString(any()) } answers { rows[row][firstArg()] as String }
+            every { getLong(any()) } answers { rows[row][firstArg()] as Long }
         }
         val contentResolver = mockk<ContentResolver> {
             every { query(childrenUri, any(), null, null, null) } returns cursor
@@ -50,9 +51,9 @@ class UniFileExtensionsTest {
 
         val files = directory.listFilesWithType(context).orEmpty()
 
-        files.map { it.name to it.isDirectory } shouldContainExactly listOf(
-            "Chapter 1" to true,
-            "Chapter 2.cbz" to false,
+        files.map { Triple(it.name, it.isDirectory, it.lastModified) } shouldContainExactly listOf(
+            Triple("Chapter 1", true, 1L),
+            Triple("Chapter 2.cbz", false, 2L),
         )
         verify(exactly = 1) { contentResolver.query(any(), any(), any(), any(), any()) }
         verify(exactly = 0) { directory.listFiles() }
