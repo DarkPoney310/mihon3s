@@ -455,32 +455,19 @@ class DownloadCache(
                     }
                     .toMap()
 
-                updatedRootDir.sourceDirs.values.distinct().map { sourceDir ->
-                    async {
-                        sourceDir.mangaDirs = sourceDir.dir?.listFilesWithType(context).orEmpty()
-                            .filter { it.isDirectory && it.name.isNotBlank() }
-                            .associate { it.name to MangaDirectory(it.file) }
-
-                        sourceDir.mangaDirs.values.forEach { mangaDir ->
-                            val chapterDirs = mangaDir.dir?.listFilesWithType(context).orEmpty()
-                                .mapNotNull {
-                                    when {
-                                        // Ignore incomplete downloads
-                                        it.name.endsWith(Downloader.TMP_DIR_SUFFIX) -> null
-                                        // Folder of images
-                                        it.isDirectory -> it.name
-                                        // CBZ files
-                                        it.name.endsWith(".cbz") -> it.name.removeSuffix(".cbz")
-                                        // Anything else is irrelevant
-                                        else -> null
-                                    }
-                                }
-                                .toSet()
-
-                            mangaDir.chapterDirs = chapterDirs
+                val sourceDirs = updatedRootDir.sourceDirs.values.distinct()
+                sourceDirs
+                    .map { sourceDir ->
+                        async {
+                            sourceDir.mangaDirs = sourceDir.dir?.listFilesWithType(context).orEmpty()
+                                .filter { it.isDirectory && it.name.isNotBlank() }
+                                .associate { it.name to MangaDirectory(it.file) }
                         }
                     }
-                }
+                    .awaitAll()
+                sourceDirs
+                    .flatMap { it.mangaDirs.values }
+                    .map { mangaDir -> async(mangaDirListingDispatcher) { listChapterDirs(mangaDir) } }
                     .awaitAll()
 
                 rootDownloadsDir = updatedRootDir
@@ -500,6 +487,23 @@ class DownloadCache(
 
         // Mainly to notify the indexing notifier UI
         notifyChanges()
+    }
+
+    private fun listChapterDirs(mangaDir: MangaDirectory) {
+        mangaDir.chapterDirs = mangaDir.dir?.listFilesWithType(context).orEmpty()
+            .mapNotNull {
+                when {
+                    // Ignore incomplete downloads
+                    it.name.endsWith(Downloader.TMP_DIR_SUFFIX) -> null
+                    // Folder of images
+                    it.isDirectory -> it.name
+                    // CBZ files
+                    it.name.endsWith(".cbz") -> it.name.removeSuffix(".cbz")
+                    // Anything else is irrelevant
+                    else -> null
+                }
+            }
+            .toSet()
     }
 
     private fun getSourceDirNames(sources: List<Source>): Set<String> {
@@ -532,6 +536,11 @@ class DownloadCache(
         }
     }
 }
+
+private const val MANGA_DIR_LISTING_PARALLELISM = 8
+
+/** Listing a folder mostly waits for the system, which can work on several at once. */
+private val mangaDirListingDispatcher = Dispatchers.IO.limitedParallelism(MANGA_DIR_LISTING_PARALLELISM)
 
 /**
  * Class to store the files under the root downloads directory.
