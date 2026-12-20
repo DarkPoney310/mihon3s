@@ -179,6 +179,7 @@
     <string name="onboarding_heading">Welcome!</string>
     <string name="onboarding_description">Let\'s set some things up first. You can always change these in the settings later too.</string>
     <string name="onboarding_action_next">Next</string>
+    <string name="onboarding_action_later">Set up later</string>
     <string name="onboarding_action_finish">Get started</string>
     <string name="onboarding_storage_info">Select a folder where %1$s will store chapter downloads, backups, and more.\n\nA dedicated folder is recommended.\n\nSelected folder: %2$s</string>
     <string name="onboarding_storage_action_select">Select a folder</string>
@@ -186,6 +187,9 @@
     <string name="onboarding_storage_help_action">Storage guide</string>
     <string name="app_migrating_title">Finishing the update</string>
     <string name="app_migrating_summary">Getting things ready after the update. This can take a few minutes, so keep the app open.</string>
+    <string name="onboarding_sync_info">Keep your library, reading progress and settings the same on all your devices, with your own free Supabase project.\n\nThis is optional, and you can do it later in the settings.</string>
+    <string name="onboarding_sync_help_info">Never done it? The guide takes you through it. On another device already? Use the same project, email address and password.</string>
+    <string name="onboarding_sync_done">Sync is on, with the account %s. What you have on your other devices will show up in your library.</string>
     <string name="onboarding_permission_install_apps">Install apps permission</string>
     <string name="onboarding_permission_install_apps_description">To install source extensions.</string>
     <string name="onboarding_permission_notifications">Notification permission</string>

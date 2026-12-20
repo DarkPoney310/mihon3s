@@ -37,6 +37,7 @@ fun OnboardingScreen(
             ThemeStep(),
             StorageStep(),
             PermissionStep(),
+            SyncStep(),
             GuidesStep(onRestoreBackup = onRestoreBackup),
         )
     }
@@ -51,10 +52,10 @@ fun OnboardingScreen(
         headingText = stringResource(MR.strings.onboarding_heading),
         subtitleText = stringResource(MR.strings.onboarding_description),
         acceptText = stringResource(
-            if (isLastStep) {
-                MR.strings.onboarding_action_finish
-            } else {
-                MR.strings.onboarding_action_next
+            when {
+                isLastStep -> MR.strings.onboarding_action_finish
+                steps[currentStep].isLeftForLater -> MR.strings.onboarding_action_later
+                else -> MR.strings.onboarding_action_next
             },
         ),
         canAccept = steps[currentStep].isComplete,

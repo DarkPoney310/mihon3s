@@ -42,8 +42,26 @@ import tachiyomi.presentation.core.components.LabeledCheckbox
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 
+/** [account] is the one the user is signed in to, if any. */
 @Composable
 fun SupabaseSignInDialog(
+    dialog: SyncSettingsViewModel.Dialog.SignIn,
+    account: SyncAccount?,
+    viewModel: SyncSettingsViewModel,
+) {
+    SupabaseSignInDialog(
+        dialog = dialog,
+        // Going back to the same project is the likely case only after signing out
+        initialUrl = if (dialog.isChange) "" else viewModel.preferences.supabaseUrl.get(),
+        initialKey = if (dialog.isChange) "" else viewModel.preferences.supabaseKey.get(),
+        initialEmail = account?.email.orEmpty(),
+        onDismissRequest = viewModel::dismissDialog,
+        onSignIn = viewModel::signIn,
+    )
+}
+
+@Composable
+private fun SupabaseSignInDialog(
     dialog: SyncSettingsViewModel.Dialog.SignIn,
     initialUrl: String,
     initialKey: String,

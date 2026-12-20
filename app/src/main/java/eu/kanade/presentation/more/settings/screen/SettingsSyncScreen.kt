@@ -53,7 +53,7 @@ import tachiyomi.presentation.core.util.secondaryItemAlpha
 @Serializable
 data object SettingsSyncScreen : SearchableSettings {
 
-    private const val GUIDE_URL = "https://github.com/DarkPoney310/mihon3s/blob/main/docs/sync/supabase-cloud.md"
+    const val GUIDE_URL = "https://github.com/DarkPoney310/mihon3s/blob/main/docs/sync/supabase-cloud.md"
 
     @ReadOnlyComposable
     @Composable
@@ -242,15 +242,7 @@ data object SettingsSyncScreen : SearchableSettings {
     private fun Dialogs(state: SyncSettingsViewModel.State, viewModel: SyncSettingsViewModel) {
         when (val dialog = state.dialog) {
             null -> {}
-            is Dialog.SignIn -> SupabaseSignInDialog(
-                dialog = dialog,
-                // Going back to the same project is the likely case only after signing out
-                initialUrl = if (dialog.isChange) "" else viewModel.preferences.supabaseUrl.get(),
-                initialKey = if (dialog.isChange) "" else viewModel.preferences.supabaseKey.get(),
-                initialEmail = state.account?.email.orEmpty(),
-                onDismissRequest = viewModel::dismissDialog,
-                onSignIn = viewModel::signIn,
-            )
+            is Dialog.SignIn -> SupabaseSignInDialog(dialog, state.account, viewModel)
             Dialog.ReplaceLocalData -> ConfirmDialog(
                 title = MR.strings.sync_replace,
                 text = MR.strings.sync_replace_confirm,
