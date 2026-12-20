@@ -159,7 +159,7 @@ class SupabaseConnectorTest {
 
         problemOf { connector().pull(null) } shouldBe RemoteProblem.Unauthorized
 
-        sessions.session = null
+        sessions.session.shouldBeNull()
         problemOf { connector().pull(null) } shouldBe RemoteProblem.Unauthorized
     }
 

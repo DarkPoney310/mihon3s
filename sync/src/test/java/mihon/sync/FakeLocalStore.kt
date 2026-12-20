@@ -1,5 +1,7 @@
 package mihon.sync
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import mihon.sync.codec.SyncCodec
 import mihon.sync.merge.MergedRecord
 import mihon.sync.model.CategorySyncState
@@ -15,7 +17,7 @@ import mihon.sync.model.SyncRecord
 import mihon.sync.model.VersionedRecord
 
 /** A device in memory, with what its user can do to it. */
-class FakeLocalStore(deviceId: String, now: () -> Long) : SyncLocalStore {
+class FakeLocalStore(private val deviceId: String, now: () -> Long) : SyncLocalStore {
 
     private val clock = SyncClock(deviceId, now)
     private val records = mutableMapOf<RecordId, SyncRecord>()
@@ -84,6 +86,10 @@ class FakeLocalStore(deviceId: String, now: () -> Long) : SyncLocalStore {
         .filter { it.id.entity == SyncEntity.CATEGORY && it.deletedAt == null }
         .map { SyncCodec.decodeCategory(it.payload).value.name }
         .toSet()
+
+    override suspend fun deviceId(): String = deviceId
+
+    override fun localChanges(): Flow<Unit> = emptyFlow()
 
     override suspend fun pendingRecords(limit: Int): List<PendingRecord> = changedAt.entries
         .sortedWith(compareBy({ it.key.entity.name }, { it.value }))

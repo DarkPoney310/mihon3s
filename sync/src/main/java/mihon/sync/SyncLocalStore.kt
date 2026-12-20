@@ -1,5 +1,6 @@
 package mihon.sync
 
+import kotlinx.coroutines.flow.Flow
 import mihon.sync.merge.MergedRecord
 import mihon.sync.model.RemoteRecord
 import mihon.sync.model.SyncRecord
@@ -7,6 +8,12 @@ import mihon.sync.model.VersionedRecord
 
 /** This device's side of the sync. */
 interface SyncLocalStore {
+
+    /** Tells this device from the others that sync with the account. */
+    suspend fun deviceId(): String
+
+    /** Emits when there is something new to push, including what was pending already. */
+    fun localChanges(): Flow<Unit>
 
     /** What changed since it was last pushed, categories before the manga in them. */
     suspend fun pendingRecords(limit: Int): List<PendingRecord>

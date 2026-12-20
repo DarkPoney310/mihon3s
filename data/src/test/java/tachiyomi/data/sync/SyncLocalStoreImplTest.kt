@@ -6,6 +6,9 @@ import io.kotest.matchers.maps.shouldContainExactly
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import mihon.sync.PushedRecord
 import mihon.sync.codec.SyncCodec
@@ -356,6 +359,28 @@ class SyncLocalStoreImplTest {
         store.pendingRecords(10).map { it.versioned.record.id.key } shouldContainExactly listOf("default")
         database.rows("SELECT user_favorite_at, user_notes FROM manga").single() shouldBe listOf(null, "")
         database.long("SELECT sum(user_read) FROM chapter") shouldBe 0
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `local changes are told, but not those received or pushed`() = runTest(UnconfinedTestDispatcher()) {
+        val queries = DatabaseBindings.providesDatabase(database.driver)
+        database.insertManga(1, favoriteAt = 5)
+        var changes = 0
+        val job = launch { store.localChanges().collect { changes++ } }
+        // What was pending already
+        changes shouldBe 1
+
+        queries.categoryQueries.updateName(name = "Other", id = 0)
+        changes shouldBe 2
+
+        store.markPushed(store.pendingRecords(10).map { PushedRecord(it, version = 1) })
+        apply(remoteManga())
+        changes shouldBe 2
+
+        queries.categoryQueries.updateName(name = "Another", id = 0)
+        changes shouldBe 3
+        job.cancel()
     }
 
     private suspend fun apply(vararg records: SyncRecord) =

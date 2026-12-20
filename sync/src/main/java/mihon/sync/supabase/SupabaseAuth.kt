@@ -83,8 +83,9 @@ class SupabaseAuth(
         val response = api.post(tokenUrl("refresh_token"), body)
         if (!response.isSuccessful) {
             // What's refused is the token, while a server error may pass
-            if (response.code in REFUSED_CODES) throw SyncRemoteException(RemoteProblem.Unauthorized)
-            throw api.exception(response)
+            if (response.code !in REFUSED_CODES) throw api.exception(response)
+            store.set(null)
+            throw SyncRemoteException(RemoteProblem.Unauthorized)
         }
         val newSession = decodeSession(response)
         store.set(newSession)

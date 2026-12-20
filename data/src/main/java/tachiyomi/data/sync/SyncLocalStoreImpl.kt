@@ -8,6 +8,8 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import mihon.sync.PendingRecord
 import mihon.sync.PushedRecord
 import mihon.sync.SyncLocalStore
@@ -21,6 +23,7 @@ import mihon.sync.model.SyncEntity
 import mihon.sync.model.SyncRecord
 import mihon.sync.model.VersionedRecord
 import tachiyomi.data.Database
+import tachiyomi.data.subscribeToOne
 
 @Inject
 @SingleIn(AppScope::class)
@@ -28,6 +31,19 @@ import tachiyomi.data.Database
 class SyncLocalStoreImpl(
     private val database: Database,
 ) : SyncLocalStore {
+
+    override suspend fun deviceId(): String = SyncDevices.load(database).thisDevice
+
+    override fun localChanges(): Flow<Unit> = flow {
+        var latest = 0L
+        database.syncQueries.getLastChange().subscribeToOne().collect { changedAt ->
+            // It goes back as changes are pushed
+            if (changedAt > latest) {
+                latest = changedAt
+                emit(Unit)
+            }
+        }
+    }
 
     override suspend fun pendingRecords(limit: Int): List<PendingRecord> = database.transactionWithResult {
         val devices = SyncDevices.load(database)

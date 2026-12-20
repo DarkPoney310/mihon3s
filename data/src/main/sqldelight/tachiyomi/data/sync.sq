@@ -540,6 +540,17 @@ INSERT INTO sync_device(device_id)
 VALUES (:deviceId)
 ON CONFLICT(device_id) DO NOTHING;
 
+-- 0 when nothing is pending
+getLastChange:
+SELECT coalesce(max(changed_at), 0)
+FROM (
+    SELECT changed_at
+    FROM sync_dirty
+    UNION ALL
+    SELECT deleted_at
+    FROM sync_tombstone
+);
+
 getDirty:
 -- CATEGORY sorts before MANGA
 SELECT entity, local_id, changed_at
