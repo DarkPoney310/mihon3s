@@ -2,6 +2,7 @@ package mihon.sync
 
 import kotlinx.coroutines.flow.Flow
 import mihon.sync.merge.MergedRecord
+import mihon.sync.model.RecordId
 import mihon.sync.model.RemoteRecord
 import mihon.sync.model.SyncRecord
 import mihon.sync.model.VersionedRecord
@@ -29,6 +30,18 @@ interface SyncLocalStore {
 
     /** Forgets what the service has, which makes everything pending, changed or not. */
     suspend fun forgetRemote()
+
+    /** Makes pending the manga with history read in that time, in epoch milliseconds. */
+    suspend fun markHistoryPending(from: Long, until: Long)
+
+    /**
+     * The versions of the manga that are of no use to the user anymore: out of the library, without history, notes or
+     * anything read, and unchanged since [changedBefore].
+     */
+    suspend fun abandonedRecords(changedBefore: Long): Map<RecordId, Long>
+
+    /** Forgets that the service has the [records]. */
+    suspend fun markPurged(records: Set<RecordId>)
 
     /** Takes everything out of the library and forgets what the user did, without syncing it. */
     suspend fun clearUserState()

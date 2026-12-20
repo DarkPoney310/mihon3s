@@ -1,14 +1,21 @@
 package mihon.sync
 
+import mihon.sync.codec.SyncCodec
 import mihon.sync.merge.SyncMerge
 import mihon.sync.model.RemoteRecord
 import mihon.sync.model.SyncEntity
+import mihon.sync.model.SyncRecord
+import mihon.sync.model.VersionedRecord
 
-/** Brings this device and the service to the same state. Only one sync can run at a time. */
+/**
+ * Brings this device and the service to the same state. Only one sync can run at a time. History from before
+ * [historySince], in epoch milliseconds, stays on this device.
+ */
 class SyncEngine(
     private val store: SyncLocalStore,
     private val connector: SyncConnector,
     private val cursorStore: CursorStore,
+    private val historySince: Long = 0,
 ) {
 
     /** What couldn't be pushed stays pending for the next sync. */
@@ -70,7 +77,7 @@ class SyncEngine(
             val batch = store.pendingRecords(PUSH_BATCH_SIZE)
             if (batch.isEmpty()) return count
 
-            val result = connector.push(batch.map { it.versioned })
+            val result = connector.push(batch.map { it.versioned.withoutOldHistory() })
             val pushed = batch.mapNotNull { pending ->
                 result.written[pending.versioned.record.id]?.let { PushedRecord(pending, it) }
             }
@@ -87,6 +94,16 @@ class SyncEngine(
                 if (batch.size < PUSH_BATCH_SIZE) return count
             }
         }
+    }
+
+    private fun VersionedRecord.withoutOldHistory(): VersionedRecord {
+        val isManga = record.id.entity == SyncEntity.MANGA && record.deletedAt == null
+        if (!isManga || historySince == 0L) return this
+
+        val manga = SyncCodec.decodeManga(record.payload)
+        val trimmed = manga.withoutHistoryBefore(historySince)
+        if (trimmed == manga) return this
+        return copy(record = SyncRecord(record.id, SyncCodec.encode(trimmed), deletedAt = null))
     }
 
     private data class PushCount(val pushed: Int, val pulled: Int)

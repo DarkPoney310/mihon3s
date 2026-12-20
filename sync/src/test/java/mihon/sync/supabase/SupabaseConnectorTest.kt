@@ -242,6 +242,19 @@ class SupabaseConnectorTest {
     }
 
     @Test
+    fun `purge sends versions and the age of deletions`() = runTest {
+        signedIn()
+        respond("", 204)
+
+        connector().purge(mapOf(RecordId(SyncEntity.MANGA, "1:/a") to 7L), deletedBefore = 100)
+
+        val request = server.takeRequest()
+        request.url.encodedPath shouldBe "/rest/v1/rpc/purge_records"
+        request.json() shouldBe
+            json("""{"records": [{"entity": "MANGA", "key": "1:/a", "version": 7}], "deleted_before": 100}""")
+    }
+
+    @Test
     fun `read only error maps to ReadOnly`() = runTest {
         signedIn()
         respond(
@@ -263,6 +276,9 @@ class SupabaseConnectorTest {
     @Test
     fun `a paused project is told from being offline`() = runTest {
         signedIn()
+        SupabaseConfig("https://project.supabase.co".toHttpUrl(), "key").dashboardUrl shouldBe
+            "https://supabase.com/dashboard/project/project"
+        SupabaseConfig("https://home.example".toHttpUrl(), "key").dashboardUrl.shouldBeNull()
         val hosted = connector("https://project.supabase.co".toHttpUrl())
         val selfHosted = connector("https://home.example".toHttpUrl())
 

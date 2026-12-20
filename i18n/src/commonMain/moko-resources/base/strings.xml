@@ -1038,6 +1038,16 @@
     <string name="channel_errors">Errors</string>
     <string name="channel_new_chapters">Chapter updates</string>
     <string name="channel_ext_updates">Extension updates</string>
+    <string name="channel_sync">Sync</string>
+
+    <!-- Sync notifications -->
+    <string name="sync_storage_title">Sync storage %d%% full</string>
+    <string name="sync_storage_warning_text">Once it is full, your devices can't send their changes anymore. Nothing on them will be lost.</string>
+    <string name="sync_storage_reduced_history_text">To save space, history older than six months is no longer synced. It stays on this device, and you can undo this in the settings.</string>
+    <string name="sync_paused_title">Sync is paused</string>
+    <string name="sync_paused_text">Supabase paused your project as it wasn't used for a while. Resume it from its dashboard, and your changes will be sent.</string>
+    <string name="sync_read_only_title">Sync storage is full</string>
+    <string name="sync_read_only_text">Your project doesn't accept changes anymore. They are kept on this device, and will be sent once you make some space in the project.</string>
 
     <!-- S Pen actions -->
     <string name="spen_previous_page">Previous page</string>

@@ -5,7 +5,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.network.NetworkHelper
-import eu.kanade.tachiyomi.util.system.isOnline
+import eu.kanade.tachiyomi.util.system.activeNetworkState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -61,7 +61,7 @@ class SyncAccountManager(
     private fun getClient(config: SupabaseConfig): SupabaseClient {
         client?.takeIf { it.api.config == config }?.let { return it }
 
-        val api = SupabaseApi(networkHelper.value.client, config, context::isOnline)
+        val api = SupabaseApi(networkHelper.value.client, config) { context.activeNetworkState().isOnline }
         return SupabaseClient(api, SupabaseAuth(api, PreferenceSessionStore())).also { client = it }
     }
 

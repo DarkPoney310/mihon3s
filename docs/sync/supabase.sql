@@ -116,6 +116,25 @@ begin
 end;
 $$;
 
+-- Deletes for good the given records, unless they were written since, and those that were deleted before a time
+create or replace function public.purge_records(records jsonb, deleted_before bigint)
+returns void
+language sql
+security invoker
+set search_path = ''
+as $$
+    delete from public.sync_records r
+    using jsonb_array_elements(purge_records.records) item
+    where r.user_id = (select auth.uid())
+    and r.entity = item ->> 'entity'
+    and r.key = item ->> 'key'
+    and r.version = (item ->> 'version')::bigint;
+
+    delete from public.sync_records r
+    where r.user_id = (select auth.uid())
+    and r.deleted_at < purge_records.deleted_before;
+$$;
+
 -- The size of the user's records, and of the whole database, which is what the free plan limits
 create or replace function public.sync_usage()
 returns json
@@ -132,8 +151,12 @@ as $$
     where r.user_id = (select auth.uid());
 $$;
 
-revoke execute on function public.push_records(text, jsonb), public.sync_usage() from public, anon;
-grant execute on function public.push_records(text, jsonb), public.sync_usage() to authenticated;
+revoke execute on function
+    public.push_records(text, jsonb), public.purge_records(jsonb, bigint), public.sync_usage()
+from public, anon;
+grant execute on function
+    public.push_records(text, jsonb), public.purge_records(jsonb, bigint), public.sync_usage()
+to authenticated;
 
 -- Tells apps in real time when a head changes
 do $$

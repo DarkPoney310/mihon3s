@@ -116,13 +116,42 @@ class SyncBetweenDevicesTest {
         a.library() shouldContainExactly listOf("/manga/1")
     }
 
+    @Test
+    fun `history left out of the service stays on both devices`() = runTest {
+        a.database.insertManga(1, favoriteAt = 5)
+        a.database.insertChapter(10, mangaId = 1, read = true)
+        a.database.insertChapter(11, mangaId = 1, read = true)
+        a.database.execute(
+            "INSERT INTO history(manga_id, chapter_id, read_at, read_duration) VALUES (1, 10, 100, 1), (1, 11, 200, 1)",
+        )
+        a.sync()
+        b.sync()
+
+        a.store.markHistoryPending(from = 0, until = 150)
+        a.sync(historySince = 150)
+        b.database.execute("UPDATE manga SET user_notes = 'b'")
+        b.sync(historySince = 150)
+        a.sync(historySince = 150)
+        val c = Device()
+        c.sync()
+
+        a.historyTimes() shouldContainExactly listOf("100", "200")
+        b.historyTimes() shouldContainExactly listOf("100", "200")
+        c.historyTimes() shouldContainExactly listOf("200")
+        c.readChapters() shouldContainExactly listOf("/chapter/10", "/chapter/11")
+        c.database.close()
+    }
+
     private inner class Device {
         val database = TestDatabase.create()
         val store = SyncLocalStoreImpl(DatabaseBindings.providesDatabase(database.driver))
-        private val engine = SyncEngine(store, service, InMemoryCursor())
+        private val cursor = InMemoryCursor()
 
         @IgnorableReturnValue
-        suspend fun sync(mode: SyncMode = SyncMode.Normal): SyncOutcome = engine.sync(mode)
+        suspend fun sync(mode: SyncMode = SyncMode.Normal, historySince: Long = 0): SyncOutcome =
+            SyncEngine(store, service, cursor, historySince).sync(mode)
+
+        fun historyTimes() = database.rows("SELECT read_at FROM history ORDER BY read_at").flatten()
 
         fun beforeSync(fill: TestDatabase.() -> Unit) {
             database.execute("UPDATE sync_state SET applying = 1")
@@ -179,6 +208,10 @@ class SyncBetweenDevicesTest {
             val seen = cursor?.value?.toLong() ?: 0
             val unseen = records.values.filter { it.version > seen }.sortedBy { it.version }
             return SyncPull(unseen, SyncCursor(lastVersion.toString()), hasMore = false)
+        }
+
+        override suspend fun purge(records: Map<RecordId, Long>, deletedBefore: Long) {
+            records.keys.forEach { this.records -= it }
         }
 
         override fun remoteChanges() = emptyFlow<Unit>()

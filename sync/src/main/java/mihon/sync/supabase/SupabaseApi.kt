@@ -24,6 +24,10 @@ data class SupabaseConfig(val projectUrl: HttpUrl, val publicKey: String) {
 
     /** False when the user runs Supabase on their own server. */
     val isHosted: Boolean get() = projectUrl.host.endsWith(".supabase.co")
+
+    /** Where the user manages their project, null on their own server as there is no telling. */
+    val dashboardUrl: String?
+        get() = if (isHosted) "https://supabase.com/dashboard/project/${projectUrl.host.substringBefore('.')}" else null
 }
 
 /** Sends requests to the project and turns what goes wrong into a [SyncRemoteException]. */

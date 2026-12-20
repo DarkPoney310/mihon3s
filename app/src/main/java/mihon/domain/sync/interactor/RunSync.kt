@@ -13,6 +13,7 @@ import logcat.LogPriority
 import mihon.feature.sync.StoredSyncCursor
 import mihon.feature.sync.SyncAccount
 import mihon.feature.sync.SyncAccountManager
+import mihon.feature.sync.SyncNotifier
 import mihon.feature.sync.SyncPreferences
 import mihon.sync.CursorStore
 import mihon.sync.RemoteProblem
@@ -31,6 +32,8 @@ class RunSync(
     private val store: SyncLocalStore,
     private val preferences: SyncPreferences,
     private val createLocalBackup: CreateLocalBackup,
+    private val enforceSyncQuota: EnforceSyncQuota,
+    private val notifier: SyncNotifier,
 ) {
     private val lock = Mutex()
 
@@ -47,12 +50,18 @@ class RunSync(
 
             val outcome = sync(account, mode)
             logcat { "Sync in $mode mode: $outcome" }
+            val previousProblem = preferences.lastProblem.get()
             when (outcome) {
                 is SyncOutcome.Success -> {
                     preferences.lastSuccessAt.set(Clock.System.now().toEpochMilliseconds())
                     preferences.lastProblem.set(null)
+                    if (previousProblem != null) notifier.cancelProblem()
+                    enforceQuota(account)
                 }
-                is SyncOutcome.RemoteUnavailable -> preferences.lastProblem.set(outcome.reason)
+                is SyncOutcome.RemoteUnavailable -> {
+                    preferences.lastProblem.set(outcome.reason)
+                    if (outcome.reason != previousProblem) notifier.showProblem(account, outcome.reason)
+                }
             }
             outcome
         } finally {
@@ -61,13 +70,30 @@ class RunSync(
     }
 
     private suspend fun sync(account: SyncAccount, mode: SyncMode): SyncOutcome = try {
-        SyncEngine(store, accountManager.getConnector(account), AccountCursorStore(account)).sync(mode)
+        SyncEngine(
+            store = store,
+            connector = accountManager.getConnector(account),
+            cursorStore = AccountCursorStore(account),
+            historySince = preferences.historySince.get(),
+        )
+            .sync(mode)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         // Nobody watches most syncs, so the user only learns of it from the status
         logcat(LogPriority.ERROR, e) { "Sync failed" }
         SyncOutcome.RemoteUnavailable(RemoteProblem.Unknown)
+    }
+
+    /** A failure doesn't undo the sync before it, and the next one tries again. */
+    private suspend fun enforceQuota(account: SyncAccount) = try {
+        enforceSyncQuota.await(account, accountManager.getConnector(account)) {
+            val _ = sync(account, SyncMode.Normal)
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        logcat(LogPriority.ERROR, e) { "Cleaning up the sync service failed" }
     }
 
     /** Has no cursor for an account that was never synced with, which makes it a first sync. */

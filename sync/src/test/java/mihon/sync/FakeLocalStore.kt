@@ -6,6 +6,7 @@ import mihon.sync.codec.SyncCodec
 import mihon.sync.merge.MergedRecord
 import mihon.sync.model.CategorySyncState
 import mihon.sync.model.ChapterSyncState
+import mihon.sync.model.HistorySyncState
 import mihon.sync.model.MangaSyncState
 import mihon.sync.model.MangaUserFields
 import mihon.sync.model.RecordId
@@ -57,7 +58,7 @@ class FakeLocalStore(private val deviceId: String, now: () -> Long) : SyncLocalS
             read = Stamped(read, stamp),
             bookmark = null,
             lastPageRead = null,
-            history = null,
+            history = HistorySyncState(readAt = stamp.millis, readDurationMs = 1).takeIf { read },
         )
         change(mangaRecord(manga.copy(chapters = manga.chapters + (chapter to state))), stamp)
     }
@@ -126,6 +127,12 @@ class FakeLocalStore(private val deviceId: String, now: () -> Long) : SyncLocalS
         versions.clear()
         records.keys.filter { it !in changedAt }.forEach { changedAt[it] = 0 }
     }
+
+    override suspend fun markHistoryPending(from: Long, until: Long) = error("Not used by the engine")
+
+    override suspend fun abandonedRecords(changedBefore: Long) = error("Not used by the engine")
+
+    override suspend fun markPurged(records: Set<RecordId>) = error("Not used by the engine")
 
     override suspend fun clearUserState() {
         records.clear()

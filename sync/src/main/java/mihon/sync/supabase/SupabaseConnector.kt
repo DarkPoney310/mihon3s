@@ -72,6 +72,14 @@ class SupabaseConnector(
         return SyncPull(rows.mapNotNull { it.toRemoteRecord() }, next.toCursor(), hasMore)
     }
 
+    override suspend fun purge(records: Map<RecordId, Long>, deletedBefore: Long) {
+        val body = PurgeBody(
+            records = records.map { (id, version) -> PurgedRow(id.entity.name, id.key, version) },
+            deletedBefore = deletedBefore,
+        )
+        val _ = withToken { api.post(api.url("rest/v1/rpc/purge_records").build(), api.json.encodeToString(body), it) }
+    }
+
     override fun remoteChanges(): Flow<Unit> = SupabaseRealtime(api, auth, deviceId).changes()
 
     override suspend fun usage(): SyncUsage {
@@ -145,6 +153,15 @@ class SupabaseConnector(
         @SerialName("deleted_by") val deletedBy: String?,
         val version: Long,
     )
+
+    @Serializable
+    private class PurgeBody(
+        val records: List<PurgedRow>,
+        @SerialName("deleted_before") val deletedBefore: Long,
+    )
+
+    @Serializable
+    private class PurgedRow(val entity: String, val key: String, val version: Long)
 
     @Serializable
     private class UsageBody(

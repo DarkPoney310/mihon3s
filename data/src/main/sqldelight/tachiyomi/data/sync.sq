@@ -842,6 +842,44 @@ forgetRemote {
     OR EXISTS (SELECT 1 FROM sync_manga WHERE sync_manga.manga_id = manga.id);
 }
 
+markHistoryPending:
+INSERT OR IGNORE INTO sync_dirty(entity, local_id, changed_at)
+SELECT DISTINCT 'MANGA', history.manga_id, clock
+FROM history
+JOIN sync_state
+WHERE history.read_at >= :from
+AND history.read_at < :until;
+
+getAbandonedManga:
+SELECT V.sync_key, V.version
+FROM manga M
+JOIN sync_manga S
+ON S.manga_id = M.id
+JOIN sync_remote_version V
+ON V.entity = 'MANGA'
+AND V.sync_key = M.source_id || ':' || M.remote_url
+WHERE M.user_favorite_at IS NULL
+AND M.user_notes = ''
+AND max(
+    coalesce(S.favorite_at, 0),
+    coalesce(S.categories_at, 0),
+    coalesce(S.user_at, 0),
+    coalesce(S.excluded_scanlators_at, 0)
+) < :changedBefore
+AND NOT EXISTS (SELECT 1 FROM history H WHERE H.manga_id = M.id AND H.read_at IS NOT NULL)
+AND NOT EXISTS (
+    SELECT 1
+    FROM chapter C
+    WHERE C.manga_id = M.id
+    AND (C.user_read OR C.user_bookmark OR C.user_last_page_read != 0)
+)
+AND NOT EXISTS (SELECT 1 FROM sync_dirty D WHERE D.entity = 'MANGA' AND D.local_id = M.id);
+
+deleteRemoteVersion:
+DELETE FROM sync_remote_version
+WHERE entity = :entity
+AND sync_key = :syncKey;
+
 clearUserState {
     UPDATE manga
     SET user_favorite_at = NULL, user_notes = '', user_reader_flags = 0, user_chapter_flags = 0;

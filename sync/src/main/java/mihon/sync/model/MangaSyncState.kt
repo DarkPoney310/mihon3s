@@ -34,6 +34,20 @@ data class MangaSyncState(
         }
     }
 
+    fun withoutHistoryBefore(millis: Long): MangaSyncState = copy(
+        chapters = chapters
+            .mapValues { (_, chapter) ->
+                if (chapter.history != null &&
+                    chapter.history.readAt < millis
+                ) {
+                    chapter.copy(history = null)
+                } else {
+                    chapter
+                }
+            }
+            .filterValues { it.hasUserState },
+    )
+
     /** Ignores what comes from the source, which can differ between devices. */
     fun hasSameUserState(other: MangaSyncState): Boolean = withoutSourceFields() == other.withoutSourceFields()
 
@@ -65,6 +79,10 @@ data class ChapterSyncState(
     fun hasSameUserState(other: ChapterSyncState): Boolean = withoutSourceFields() == other.withoutSourceFields()
 
     internal fun withoutSourceFields() = copy(name = "", number = null, order = 0)
+
+    internal val hasUserState: Boolean
+        get() = read != null || bookmark != null || lastPageRead != null || history != null ||
+            historyClearedUntil != null
 }
 
 data class HistorySyncState(val readAt: Long, val readDurationMs: Long)

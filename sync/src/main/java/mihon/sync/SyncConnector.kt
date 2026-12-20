@@ -19,6 +19,12 @@ interface SyncConnector {
     /** Returns the records written after [cursor], oldest first, or all of them when it's null. */
     suspend fun pull(cursor: SyncCursor?): SyncPull
 
+    /**
+     * Deletes for good the [records] still in the given version, and those deleted before a time in epoch milliseconds.
+     * Other devices aren't told.
+     */
+    suspend fun purge(records: Map<RecordId, Long>, deletedBefore: Long)
+
     /** Emits when another device has written, or may have while nothing was listening. */
     fun remoteChanges(): Flow<Unit>
 

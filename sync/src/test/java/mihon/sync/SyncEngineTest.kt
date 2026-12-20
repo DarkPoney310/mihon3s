@@ -244,6 +244,23 @@ class SyncEngineTest {
     }
 
     @Test
+    fun `old history isn't sent and what it was about stays read`() = runTest {
+        a.store.addManga("/manga")
+        a.store.setRead("/manga", "/old")
+        now += 1_000
+        a.store.setRead("/manga", "/new")
+
+        val since = now
+        val _ = SyncEngine(a.store, service, a.cursor, historySince = since).sync()
+        syncAll(b, a)
+
+        b.store.readChapters("/manga") shouldBe setOf("/old", "/new")
+        b.store.manga("/manga").chapters.mapValues { it.value.history != null } shouldBe
+            mapOf("/old" to false, "/new" to true)
+        a.store.manga("/manga").chapters.values.all { it.history != null } shouldBe true
+    }
+
+    @Test
     fun `nothing is sent back and forth once in sync`() = runTest {
         a.store.addManga("/manga")
         a.store.setRead("/manga", "/1")

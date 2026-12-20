@@ -383,6 +383,44 @@ class SyncLocalStoreImplTest {
         job.cancel()
     }
 
+    @Test
+    fun `history in a time makes its manga pending`() = runTest {
+        (1L..3L).forEach { id ->
+            database.insertManga(id, favoriteAt = 5)
+            database.insertChapter(id * 10, mangaId = id, read = true)
+            database.execute(
+                "INSERT INTO history(manga_id, chapter_id, read_at, read_duration) VALUES ($id, ${id * 10}, ${id * 100}, 1)",
+            )
+        }
+        store.markPushed(store.pendingRecords(10).map { PushedRecord(it, version = 1) })
+
+        store.markHistoryPending(from = 200, until = 300)
+
+        pendingManga().map { it.url } shouldContainExactly listOf("/manga/2")
+    }
+
+    @Test
+    fun `purge never removes library or read chapters`() = runTest {
+        // Each of them but the first is kept for a reason
+        (1L..7L).forEach { database.insertManga(it, favoriteAt = 5) }
+        database.insertChapter(30, mangaId = 3, read = true)
+        database.insertChapter(40, mangaId = 4)
+        database.execute("INSERT INTO history(manga_id, chapter_id, read_at, read_duration) VALUES (4, 40, 7, 8)")
+        database.execute("UPDATE manga SET user_favorite_at = NULL WHERE id != 2")
+        database.execute("UPDATE manga SET user_notes = 'note' WHERE id = 5")
+        store.markPushed(store.pendingRecords(10).map { PushedRecord(it, version = 4) })
+        database.execute("UPDATE manga SET user_reader_flags = 1 WHERE id = 6")
+        database.execute("DELETE FROM sync_remote_version WHERE sync_key = '7:/manga/7'")
+        val id = RecordId(SyncEntity.MANGA, "7:/manga/1")
+
+        store.abandonedRecords(changedBefore = Long.MAX_VALUE) shouldContainExactly mapOf(id to 4L)
+        store.abandonedRecords(changedBefore = 1_000).keys.shouldBeEmpty()
+
+        store.markPurged(setOf(id))
+        store.abandonedRecords(changedBefore = Long.MAX_VALUE).keys.shouldBeEmpty()
+        database.rows("SELECT * FROM manga").size shouldBe 7
+    }
+
     private suspend fun apply(vararg records: SyncRecord) =
         store.apply(records.map { RemoteRecord(it, version = 1) }, SyncMerge::record)
 

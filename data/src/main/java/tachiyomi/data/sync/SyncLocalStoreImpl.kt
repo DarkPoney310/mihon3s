@@ -24,6 +24,7 @@ import mihon.sync.model.SyncRecord
 import mihon.sync.model.VersionedRecord
 import tachiyomi.data.Database
 import tachiyomi.data.subscribeToOne
+import kotlin.time.Instant
 
 @Inject
 @SingleIn(AppScope::class)
@@ -159,6 +160,23 @@ class SyncLocalStoreImpl(
 
     override suspend fun forgetRemote() {
         database.syncQueries.forgetRemote().await()
+    }
+
+    override suspend fun markHistoryPending(from: Long, until: Long) {
+        database.syncQueries.markHistoryPending(
+            from = Instant.fromEpochMilliseconds(from),
+            until = Instant.fromEpochMilliseconds(until),
+        )
+    }
+
+    override suspend fun abandonedRecords(changedBefore: Long): Map<RecordId, Long> =
+        database.syncQueries.getAbandonedManga(changedBefore).awaitAsList()
+            .associate { RecordId(SyncEntity.MANGA, it.sync_key) to it.version }
+
+    override suspend fun markPurged(records: Set<RecordId>) {
+        database.transaction {
+            records.forEach { database.syncQueries.deleteRemoteVersion(entity = it.entity.name, syncKey = it.key) }
+        }
     }
 
     override suspend fun clearUserState() {

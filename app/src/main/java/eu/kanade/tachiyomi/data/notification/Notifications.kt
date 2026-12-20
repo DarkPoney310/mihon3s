@@ -66,6 +66,13 @@ object Notifications {
     const val ID_INCOGNITO_MODE = -701
 
     /**
+     * Notification channel and ids used for sync.
+     */
+    const val CHANNEL_SYNC = "sync_channel"
+    const val ID_SYNC_STORAGE = -801
+    const val ID_SYNC_PROBLEM = -802
+
+    /**
      * Notification channel and ids used for extension updates.
      */
     private const val GROUP_APK_UPDATES = "group_apk_updates"
@@ -153,6 +160,9 @@ object Notifications {
                     setGroup(GROUP_BACKUP_RESTORE)
                     setShowBadge(false)
                     setSound(null, null)
+                },
+                buildNotificationChannel(CHANNEL_SYNC, IMPORTANCE_DEFAULT) {
+                    setName(context.stringResource(MR.strings.channel_sync))
                 },
                 buildNotificationChannel(CHANNEL_INCOGNITO_MODE, IMPORTANCE_LOW) {
                     setName(context.stringResource(MR.strings.pref_incognito_mode))

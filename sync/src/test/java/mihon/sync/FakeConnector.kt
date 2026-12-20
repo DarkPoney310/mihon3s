@@ -47,6 +47,12 @@ class FakeConnector(private val pageSize: Int = 2) : SyncConnector {
         )
     }
 
+    override suspend fun purge(records: Map<RecordId, Long>, deletedBefore: Long) {
+        this.records.values.removeAll { (record, version) ->
+            records[record.id] == version || record.deletedAt?.let { it.millis < deletedBefore } == true
+        }
+    }
+
     override fun remoteChanges(): Flow<Unit> = emptyFlow()
 
     override suspend fun usage() = SyncUsage(

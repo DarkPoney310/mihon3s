@@ -10,6 +10,7 @@ import io.mockk.coVerifyOrder
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.runs
+import io.mockk.verify
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.joinAll
@@ -19,6 +20,7 @@ import kotlinx.coroutines.test.runTest
 import mihon.feature.sync.StoredSyncCursor
 import mihon.feature.sync.SyncAccount
 import mihon.feature.sync.SyncAccountManager
+import mihon.feature.sync.SyncNotifier
 import mihon.feature.sync.SyncPreferences
 import mihon.sync.RemoteProblem
 import mihon.sync.SyncConnector
@@ -48,7 +50,10 @@ class RunSyncTest {
     }
     private val preferences = SyncPreferences(InMemoryPreferenceStore())
     private val createLocalBackup = mockk<CreateLocalBackup> { coEvery { await() } just runs }
-    private val runSync = RunSync(accountManager, store, preferences, createLocalBackup)
+    private val enforceSyncQuota = mockk<EnforceSyncQuota> { coEvery { await(any(), any(), any()) } just runs }
+    private val notifier = mockk<SyncNotifier>(relaxUnitFun = true)
+    private val runSync =
+        RunSync(accountManager, store, preferences, createLocalBackup, enforceSyncQuota, notifier)
 
     @Test
     fun `does nothing without an account`() = runTest {
@@ -92,6 +97,30 @@ class RunSyncTest {
 
         GetSyncStatus(runSync, preferences).subscribe().first() shouldBe
             SyncStatus(isRunning = false, lastSuccessAt = 5, problem = RemoteProblem.Paused)
+    }
+
+    @Test
+    fun `a problem is notified once, until it's over`() = runTest {
+        coEvery { connector.pull(any()) } throws SyncRemoteException(RemoteProblem.Paused)
+        repeat(2) { val _ = runSync.await() }
+
+        verify(exactly = 1) { notifier.showProblem(account, RemoteProblem.Paused) }
+        coVerify(exactly = 0) { enforceSyncQuota.await(any(), any(), any()) }
+
+        coEvery { connector.pull(any()) } returns SyncPull(emptyList(), SyncCursor("7"), hasMore = false)
+        repeat(2) { val _ = runSync.await() }
+
+        verify(exactly = 1) { notifier.cancelProblem() }
+        coVerify(exactly = 2) { enforceSyncQuota.await(account, connector, any()) }
+    }
+
+    @Test
+    fun `a failed cleanup doesn't undo the sync`() = runTest {
+        coEvery { enforceSyncQuota.await(any(), any(), any()) } throws SyncRemoteException(RemoteProblem.NotSetUp)
+
+        runSync.await() shouldBe SyncOutcome.Success(pushed = 0, pulled = 0)
+
+        preferences.lastProblem.get().shouldBeNull()
     }
 
     @Test
