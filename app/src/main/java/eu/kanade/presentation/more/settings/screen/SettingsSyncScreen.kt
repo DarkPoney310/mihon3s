@@ -3,10 +3,13 @@ package eu.kanade.presentation.more.settings.screen
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -17,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.icerock.moko.resources.StringResource
@@ -36,6 +40,8 @@ import mihon.feature.sync.SyncAccount
 import mihon.feature.sync.SyncSettingsViewModel
 import mihon.feature.sync.SyncSettingsViewModel.Dialog
 import mihon.feature.sync.message
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.automirroredrounded.Help
 import mihon.sync.SyncUsage
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.TextButton
@@ -47,9 +53,22 @@ import tachiyomi.presentation.core.util.secondaryItemAlpha
 @Serializable
 data object SettingsSyncScreen : SearchableSettings {
 
+    private const val GUIDE_URL = "https://github.com/DarkPoney310/mihon3s/blob/main/docs/sync/supabase-cloud.md"
+
     @ReadOnlyComposable
     @Composable
     override fun getTitleRes() = MR.strings.pref_category_sync
+
+    @Composable
+    override fun RowScope.AppBarAction() {
+        val uriHandler = LocalUriHandler.current
+        IconButton(onClick = { uriHandler.openUri(GUIDE_URL) }) {
+            Icon(
+                imageVector = MaterialSymbols.AutoMirroredRounded.Help,
+                contentDescription = stringResource(MR.strings.sync_guide),
+            )
+        }
+    }
 
     @Composable
     override fun getPreferences(): List<Preference> {
@@ -75,15 +94,23 @@ data object SettingsSyncScreen : SearchableSettings {
     private fun getSignedOutPreferences(
         state: SyncSettingsViewModel.State,
         viewModel: SyncSettingsViewModel,
-    ): List<Preference> = listOf(
-        Preference.PreferenceItem.TextPreference(
-            title = stringResource(MR.strings.sync_set_up),
-            subtitle = state.status.problem?.let { stringResource(it.message) }
-                ?: stringResource(MR.strings.sync_set_up_summary),
-            onClick = { viewModel.showDialog(Dialog.SignIn(isChange = false)) },
-        ),
-        Preference.PreferenceItem.InfoPreference(stringResource(MR.strings.sync_info)),
-    )
+    ): List<Preference> {
+        val uriHandler = LocalUriHandler.current
+        return listOf(
+            Preference.PreferenceItem.TextPreference(
+                title = stringResource(MR.strings.sync_set_up),
+                subtitle = state.status.problem?.let { stringResource(it.message) }
+                    ?: stringResource(MR.strings.sync_set_up_summary),
+                onClick = { viewModel.showDialog(Dialog.SignIn(isChange = false)) },
+            ),
+            Preference.PreferenceItem.TextPreference(
+                title = stringResource(MR.strings.sync_guide),
+                subtitle = stringResource(MR.strings.sync_guide_summary),
+                onClick = { uriHandler.openUri(GUIDE_URL) },
+            ),
+            Preference.PreferenceItem.InfoPreference(stringResource(MR.strings.sync_info)),
+        )
+    }
 
     @Composable
     private fun getStatusGroup(

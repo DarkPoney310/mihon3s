@@ -1045,6 +1045,8 @@
     <string name="pref_sync_summary">Same library and settings on all your devices</string>
     <string name="sync_set_up">Set up sync</string>
     <string name="sync_set_up_summary">With your own free Supabase project</string>
+    <string name="sync_guide">Step-by-step guide</string>
+    <string name="sync_guide_summary">Takes about ten minutes, best on a computer</string>
     <string name="sync_info">Your library, reading progress, categories, history and settings stay the same on all your devices. They are kept in a project of your own, and nowhere else.</string>
     <string name="sync_sign_in_info">What is on this device will be merged with what is in the account. Nothing will be lost.</string>
     <string name="sync_project_url">Project URL</string>
