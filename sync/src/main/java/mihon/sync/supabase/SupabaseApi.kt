@@ -14,6 +14,8 @@ import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import java.io.IOException
 import java.net.UnknownHostException
 
@@ -45,6 +47,9 @@ class SupabaseApi(
 
     internal suspend fun post(url: HttpUrl, body: String, accessToken: String? = null): SupabaseResponse =
         send(Request.Builder().url(url).post(body.toRequestBody(jsonMime)), accessToken)
+
+    internal fun openWebSocket(url: HttpUrl, listener: WebSocketListener): WebSocket =
+        client.newWebSocket(Request.Builder().url(url).build(), listener)
 
     private suspend fun send(request: Request.Builder, accessToken: String?): SupabaseResponse {
         request.header("apikey", config.publicKey)

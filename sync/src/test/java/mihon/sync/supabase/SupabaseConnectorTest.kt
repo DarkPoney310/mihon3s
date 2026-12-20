@@ -133,7 +133,7 @@ class SupabaseConnectorTest {
         respond(SESSION)
         val auth = auth()
 
-        val tokens = List(3) { async { auth.validAccessToken() } }.awaitAll()
+        val tokens = List(3) { async { auth.validSession().accessToken } }.awaitAll()
 
         tokens shouldContainExactly List(3) { "access" }
         server.requestCount shouldBe 1
@@ -335,16 +335,6 @@ class SupabaseConnectorTest {
     private fun RecordedRequest.json() = json(body!!.utf8())
 
     private fun json(text: String) = Json.parseToJsonElement(text)
-
-    private class InMemorySessions : SessionStore {
-        var session: SupabaseSession? = null
-
-        override suspend fun get() = session
-
-        override suspend fun set(session: SupabaseSession?) {
-            this.session = session
-        }
-    }
 
     private companion object {
         const val SESSION = """

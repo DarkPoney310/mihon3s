@@ -68,19 +68,16 @@ class SupabaseAuth(
         }
     }
 
-    suspend fun validAccessToken(): String {
+    suspend fun validSession(): SupabaseSession {
         val session = currentSession()
-        return if (session.expiresAt - now() > REFRESH_MARGIN.inWholeMilliseconds) {
-            session.accessToken
-        } else {
-            refreshedAccessToken(session.accessToken)
-        }
+        val isFresh = session.expiresAt - now() > REFRESH_MARGIN.inWholeMilliseconds
+        return if (isFresh) session else refreshedSession(session.accessToken)
     }
 
-    /** Replaces [staleToken], unless it already was. */
-    internal suspend fun refreshedAccessToken(staleToken: String): String = refreshLock.withLock {
+    /** Replaces the session that has [staleToken], unless it already was. */
+    internal suspend fun refreshedSession(staleToken: String): SupabaseSession = refreshLock.withLock {
         val session = currentSession()
-        if (session.accessToken != staleToken) return session.accessToken
+        if (session.accessToken != staleToken) return session
 
         val body = api.json.encodeToString(RefreshBody(session.refreshToken))
         val response = api.post(tokenUrl("refresh_token"), body)
@@ -91,7 +88,7 @@ class SupabaseAuth(
         }
         val newSession = decodeSession(response)
         store.set(newSession)
-        newSession.accessToken
+        newSession
     }
 
     private suspend fun currentSession(): SupabaseSession =

@@ -2,7 +2,14 @@ package mihon.sync.supabase
 
 import io.kotest.matchers.comparables.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import mihon.sync.SyncPull
 import mihon.sync.model.RecordId
 import mihon.sync.model.SyncEntity
@@ -13,29 +20,23 @@ import okhttp3.OkHttpClient
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
 import java.util.UUID
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTime
 
 /**
- * Runs against a real project prepared with `docs/sync/supabase.sql`, with an account made for tests. It leaves two small
- * records behind.
+ * Runs against a real project prepared with `docs/sync/supabase.sql`, with an account made for tests. It leaves three
+ * small records behind.
  */
 @EnabledIfEnvironmentVariable(named = "SUPABASE_TEST_URL", matches = ".+")
 class SupabaseLiveTest {
 
-    private val sessions = object : SessionStore {
-        private var session: SupabaseSession? = null
-
-        override suspend fun get() = session
-
-        override suspend fun set(session: SupabaseSession?) {
-            this.session = session
-        }
-    }
     private val api = SupabaseApi(
         OkHttpClient(),
         SupabaseConfig(environment("SUPABASE_TEST_URL").toHttpUrl(), environment("SUPABASE_TEST_KEY")),
         isOnline = { true },
     )
-    private val auth = SupabaseAuth(api, sessions)
+    private val auth = SupabaseAuth(api, InMemorySessions())
     private val a = SupabaseConnector(api, auth, deviceId = "live-a-${UUID.randomUUID()}")
     private val b = SupabaseConnector(api, auth, deviceId = "live-b-${UUID.randomUUID()}")
 
@@ -59,9 +60,37 @@ class SupabaseLiveTest {
         a.push(listOf(VersionedRecord(one, versions.getValue(one.id)))).conflicts shouldBe setOf(one.id)
 
         a.usage().usedBytes shouldBeGreaterThan 0
-        auth.refreshedAccessToken(auth.validAccessToken())
-            .let { refreshed -> auth.validAccessToken() shouldBe refreshed }
+        val refreshed = auth.refreshedSession(auth.validSession().accessToken)
+        auth.validSession() shouldBe refreshed
         auth.signOut()
+    }
+
+    @Test
+    fun `a write is told to the other device within 5 seconds`() = runTest(timeout = 1.minutes) {
+        withContext(Dispatchers.Default) {
+            auth.signIn(environment("SUPABASE_TEST_EMAIL"), environment("SUPABASE_TEST_PASSWORD"))
+            val changesOnA = Channel<Unit>(Channel.UNLIMITED)
+            val changesOnB = Channel<Unit>(Channel.UNLIMITED)
+            val listening = listOf(
+                launch { a.remoteChanges().collect { changesOnA.send(it) } },
+                launch { b.remoteChanges().collect { changesOnB.send(it) } },
+            )
+            // Both are listening
+            withTimeout(30.seconds) {
+                changesOnA.receive()
+                changesOnB.receive()
+            }
+
+            val latency = measureTime {
+                a.push(listOf(VersionedRecord(record(3), null))).conflicts shouldBe emptySet()
+                withTimeout(5.seconds) { changesOnB.receive() }
+            }
+            println("The other device was told after $latency")
+
+            withTimeoutOrNull(2.seconds) { changesOnA.receive() } shouldBe null
+            listening.forEach { it.cancelAndJoin() }
+            auth.signOut()
+        }
     }
 
     private suspend fun pullAll(connector: SupabaseConnector): SyncPull {

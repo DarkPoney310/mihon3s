@@ -1,7 +1,6 @@
 package mihon.sync.supabase
 
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import mihon.sync.PushResult
@@ -73,7 +72,7 @@ class SupabaseConnector(
         return SyncPull(rows.mapNotNull { it.toRemoteRecord() }, next.toCursor(), hasMore)
     }
 
-    override fun remoteChanges(): Flow<Unit> = emptyFlow()
+    override fun remoteChanges(): Flow<Unit> = SupabaseRealtime(api, auth, deviceId).changes()
 
     override suspend fun usage(): SyncUsage {
         val response = withToken { api.post(api.url("rest/v1/rpc/sync_usage").build(), body = "{}", it) }
@@ -86,9 +85,11 @@ class SupabaseConnector(
     }
 
     private suspend fun withToken(request: suspend (token: String) -> SupabaseResponse): SupabaseResponse {
-        val token = auth.validAccessToken()
+        val token = auth.validSession().accessToken
         var response = request(token)
-        if (response.code == SupabaseApi.HTTP_UNAUTHORIZED) response = request(auth.refreshedAccessToken(token))
+        if (response.code == SupabaseApi.HTTP_UNAUTHORIZED) {
+            response = request(auth.refreshedSession(token).accessToken)
+        }
         if (!response.isSuccessful) throw api.exception(response)
         return response
     }

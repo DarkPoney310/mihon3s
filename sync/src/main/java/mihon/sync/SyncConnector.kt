@@ -19,7 +19,7 @@ interface SyncConnector {
     /** Returns the records written after [cursor], oldest first, or all of them when it's null. */
     suspend fun pull(cursor: SyncCursor?): SyncPull
 
-    /** Emits when another device has written. */
+    /** Emits when another device has written, or may have while nothing was listening. */
     fun remoteChanges(): Flow<Unit>
 
     suspend fun usage(): SyncUsage
