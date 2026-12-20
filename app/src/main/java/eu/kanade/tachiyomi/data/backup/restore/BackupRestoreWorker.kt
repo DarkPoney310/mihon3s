@@ -37,6 +37,8 @@ class BackupRestoreWorker(private val context: Context, workerParams: WorkerPara
 
     @Inject private lateinit var notifier: BackupNotifier
 
+    @Inject private lateinit var statusTracker: RestoreStatusTracker
+
     override suspend fun doWork(): Result {
         graph.inject(this)
 
@@ -49,6 +51,7 @@ class BackupRestoreWorker(private val context: Context, workerParams: WorkerPara
 
         val isSync = inputData.getBoolean(SYNC_KEY, false)
 
+        statusTracker.start()
         setForegroundSafely()
 
         return try {
@@ -58,10 +61,13 @@ class BackupRestoreWorker(private val context: Context, workerParams: WorkerPara
             Result.success()
         } catch (e: Exception) {
             if (e is CancellationException) {
-                notifier.showRestoreError(context.stringResource(MR.strings.restoring_backup_canceled))
+                val message = context.stringResource(MR.strings.restoring_backup_canceled)
+                statusTracker.fail(message)
+                notifier.showRestoreError(message)
                 Result.success()
             } else {
                 logcat(LogPriority.ERROR, e)
+                statusTracker.fail(e.message)
                 notifier.showRestoreError(e.message)
                 Result.failure()
             }

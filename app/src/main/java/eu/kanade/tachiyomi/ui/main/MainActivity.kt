@@ -3,10 +3,12 @@ package eu.kanade.tachiyomi.ui.main
 import android.animation.ValueAnimator
 import android.app.SearchManager
 import android.app.assist.AssistContent
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -79,9 +81,15 @@ import eu.kanade.presentation.components.AppStateBanners
 import eu.kanade.presentation.components.DownloadedOnlyBannerBackgroundColor
 import eu.kanade.presentation.components.IncognitoModeBannerBackgroundColor
 import eu.kanade.presentation.components.IndexingBannerBackgroundColor
+import eu.kanade.presentation.components.RestoreBannerBackgroundColor
 import eu.kanade.presentation.more.AppMigratingScreen
 import eu.kanade.presentation.more.settings.screen.browse.ExtensionStoreDeepLinkEvent
+import eu.kanade.presentation.more.settings.screen.data.RestoreStatusDialog
+import eu.kanade.presentation.more.settings.screen.data.restoreBannerState
 import eu.kanade.presentation.more.settings.screen.openSettings
+import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreWorker
+import eu.kanade.tachiyomi.data.backup.restore.RestoreStatus
+import eu.kanade.tachiyomi.data.backup.restore.RestoreStatusTracker
 import eu.kanade.tachiyomi.data.download.DownloadCache
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.extension.ExtensionManager
@@ -92,6 +100,7 @@ import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.isBenchmarkBuildType
 import eu.kanade.tachiyomi.util.system.isNavigationBarNeedsScrim
 import eu.kanade.tachiyomi.util.system.updaterEnabled
+import eu.kanade.tachiyomi.util.system.workManager
 import eu.kanade.tachiyomi.util.view.setComposeContent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
@@ -177,6 +186,8 @@ class MainActivity : BaseActivity() {
 
     @Inject private lateinit var extensionManager: ExtensionManager
 
+    @Inject private lateinit var restoreStatusTracker: RestoreStatusTracker
+
     // To be checked by splash screen. If true then splash screen will be removed.
     var ready = false
 
@@ -238,12 +249,16 @@ class MainActivity : BaseActivity() {
             var incognito by remember { mutableStateOf(false) }
             val downloadOnly by preferences.downloadedOnly.collectAsState()
             val indexing by downloadCache.isInitializing.collectAsState()
+            val restoreStatus by restoreStatusTracker.status.collectAsState()
+            val isRestoreHidden by restoreStatusTracker.isHidden.collectAsState()
+            val restoreBanner = restoreStatus?.takeIf { isRestoreHidden }?.let { restoreBannerState(it) }
 
             val isSystemInDarkTheme = isSystemInDarkTheme()
             val statusBarBackgroundColor = when {
                 indexing -> IndexingBannerBackgroundColor
                 downloadOnly -> DownloadedOnlyBannerBackgroundColor
                 incognito -> IncognitoModeBannerBackgroundColor
+                restoreBanner != null -> RestoreBannerBackgroundColor
                 else -> MaterialTheme.colorScheme.surface
             }
             LaunchedEffect(isSystemInDarkTheme, statusBarBackgroundColor) {
@@ -294,6 +309,8 @@ class MainActivity : BaseActivity() {
                             downloadedOnlyMode = downloadOnly,
                             incognitoMode = incognito,
                             indexing = indexing,
+                            restore = restoreBanner,
+                            onRestoreClick = restoreStatusTracker::show,
                             modifier = Modifier.windowInsetsPadding(scaffoldInsets),
                         )
                     },
@@ -364,6 +381,18 @@ class MainActivity : BaseActivity() {
                     ShowDonationCampaign()
                 }
                 ExtensionStoreOfferDialog()
+                restoreStatus?.takeUnless { isRestoreHidden }?.let { status ->
+                    RestoreStatusDialog(
+                        status = status,
+                        onHide = restoreStatusTracker::hide,
+                        onCancel = { BackupRestoreWorker.stop(context.workManager) },
+                        onDismiss = restoreStatusTracker::dismiss,
+                        onShowErrors = {
+                            (status as? RestoreStatus.Completed)?.errorLog?.let(::openErrorLog)
+                            restoreStatusTracker.dismiss()
+                        },
+                    )
+                }
             }
         }
 
@@ -376,6 +405,18 @@ class MainActivity : BaseActivity() {
 
         if (isLaunch && libraryPreferences.autoClearChapterCache.get()) {
             lifecycleScope.launch { chapterCache.clear() }
+        }
+    }
+
+    private fun openErrorLog(uri: Uri) {
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "text/plain")
+            flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
+        }
+        try {
+            startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            logcat(LogPriority.WARN, e)
         }
     }
 

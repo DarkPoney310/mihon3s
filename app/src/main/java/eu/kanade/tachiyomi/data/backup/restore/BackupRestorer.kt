@@ -17,6 +17,7 @@ import eu.kanade.tachiyomi.data.backup.restore.restorers.ExtensionStoreRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.PreferenceRestorer
 import eu.kanade.tachiyomi.data.download.DownloadCache
+import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.createFileInCacheDir
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -37,7 +38,6 @@ import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.concurrent.atomics.plusAssign
 
 @OptIn(ExperimentalAtomicApi::class)
@@ -54,6 +54,7 @@ class BackupRestorer(
     private val backupDecoder: BackupDecoder,
     private val sourceManager: SourceManager,
     private val stubSourceRepository: StubSourceRepository,
+    private val statusTracker: RestoreStatusTracker,
 ) {
 
     @AssistedFactory
@@ -63,6 +64,8 @@ class BackupRestorer(
 
     private var restoreAmount = 0
     private val restoreProgress = AtomicInt(0)
+    private var entryAmount = 0
+    private val entriesRestored = AtomicInt(0)
     private val errors = CopyOnWriteArrayList<Pair<Date, String>>()
 
     /**
@@ -87,6 +90,12 @@ class BackupRestorer(
         val time = System.currentTimeMillis() - startTime
 
         val logFile = writeErrorLog()
+        statusTracker.complete(
+            durationMs = time,
+            entriesRestored = entriesRestored.load(),
+            errorCount = errors.size,
+            errorLog = logFile.takeIf { errors.isNotEmpty() && it.isFile }?.getUriCompat(context),
+        )
 
         notifier.showRestoreComplete(
             time,
@@ -107,6 +116,7 @@ class BackupRestorer(
         if (options.libraryEntries) {
             restoreSourceNames(backupMaps)
             restoreAmount += entryCount
+            entryAmount = entryCount
         }
         if (options.categories) {
             restoreAmount += 1
@@ -120,6 +130,7 @@ class BackupRestorer(
         if (options.sourceSettings) {
             restoreAmount += 1
         }
+        statusTracker.update { it.copy(total = restoreAmount, entriesTotal = entryAmount) }
 
         coroutineScope {
             val restoreCategoriesJob = if (options.categories) {
@@ -166,13 +177,8 @@ class BackupRestorer(
         ensureActive()
         categoriesRestorer(backupCategories)
 
-        val progress = restoreProgress.incrementAndFetch()
-        notifier.showRestoreProgress(
-            context.stringResource(MR.strings.categories),
-            progress,
-            restoreAmount,
-            isSync,
-        )
+        restoreProgress += 1
+        reportProgress(context.stringResource(MR.strings.categories))
     }
 
     @IgnorableReturnValue
@@ -198,12 +204,14 @@ class BackupRestorer(
 
                 if (restoredAsBatch) {
                     restoreProgress += chunk.size
+                    entriesRestored += chunk.size
                 } else {
                     chunk.forEach {
                         ensureActive()
 
                         try {
                             mangaRestorer.restore(listOf(it), backupCategories)
+                            entriesRestored += 1
                         } catch (e: Exception) {
                             ensureActive()
                             val sourceName = sourceMapping[it.source] ?: it.source.toString()
@@ -214,7 +222,7 @@ class BackupRestorer(
                     }
                 }
 
-                notifier.showRestoreProgress(chunk.last().title, restoreProgress.load(), restoreAmount, isSync)
+                reportProgress(chunk.last().title)
             }
     }
 
@@ -231,13 +239,8 @@ class BackupRestorer(
             categories,
         )
 
-        val progress = restoreProgress.incrementAndFetch()
-        notifier.showRestoreProgress(
-            context.stringResource(MR.strings.app_settings),
-            progress,
-            restoreAmount,
-            isSync,
-        )
+        restoreProgress += 1
+        reportProgress(context.stringResource(MR.strings.app_settings))
     }
 
     @IgnorableReturnValue
@@ -245,13 +248,8 @@ class BackupRestorer(
         ensureActive()
         preferenceRestorer.restoreSource(preferences)
 
-        val progress = restoreProgress.incrementAndFetch()
-        notifier.showRestoreProgress(
-            context.stringResource(MR.strings.source_settings),
-            progress,
-            restoreAmount,
-            isSync,
-        )
+        restoreProgress += 1
+        reportProgress(context.stringResource(MR.strings.source_settings))
     }
 
     @IgnorableReturnValue
@@ -272,13 +270,23 @@ class BackupRestorer(
 
                     restoreProgress += 1
                 }
-                notifier.showRestoreProgress(
-                    context.stringResource(MR.strings.extensionStores),
-                    restoreProgress.load(),
-                    restoreAmount,
-                    isSync,
-                )
+                reportProgress(context.stringResource(MR.strings.extensionStores))
             }
+    }
+
+    private fun reportProgress(current: String) {
+        val done = restoreProgress.load()
+        notifier.showRestoreProgress(current, done, restoreAmount, isSync)
+        statusTracker.update {
+            it.copy(
+                current = current,
+                done = done,
+                total = restoreAmount,
+                entriesDone = entriesRestored.load(),
+                entriesTotal = entryAmount,
+                errorCount = errors.size,
+            )
+        }
     }
 
     private fun writeErrorLog(): File {

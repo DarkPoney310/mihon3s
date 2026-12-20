@@ -651,6 +651,14 @@
     <string name="restoring_backup">Restoring backup</string>
     <string name="restoring_backup_error">Restoring backup failed</string>
     <string name="restoring_backup_canceled">Canceled restore</string>
+    <string name="restore_status_reading">Reading the backup…</string>
+    <string name="restore_status_entries">%1$d of %2$d entries</string>
+    <string name="restore_status_elapsed">Time: %s</string>
+    <string name="restore_status_hide_info">You can hide this and keep reading. The restore goes on, and a banner at the top shows how far it is.</string>
+    <string name="action_hide">Hide</string>
+    <string name="restore_banner_running">Restoring backup · %d%%</string>
+    <string name="restore_banner_completed">Restore completed · Tap to see details</string>
+    <string name="restore_banner_failed">Restore stopped · Tap to see details</string>
     <string name="backup_info">You should keep copies of backups in other places as well. Backups may contain sensitive data including any stored passwords; be careful if sharing.</string>
     <string name="last_auto_backup_info">Last automatically backed up: %s</string>
     <string name="label_data">Data</string>

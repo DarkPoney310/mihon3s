@@ -145,6 +145,16 @@
         <item quantity="other">%1$d non-library entries in database</item>
     </plurals>
 
+    <plurals name="restore_status_errors">
+        <item quantity="one">%d error</item>
+        <item quantity="other">%d errors</item>
+    </plurals>
+
+    <plurals name="restore_status_entries_restored">
+        <item quantity="one">%1$d entry restored in %2$s</item>
+        <item quantity="other">%1$d entries restored in %2$s</item>
+    </plurals>
+
     <plurals name="sync_missing_extensions_count">
         <item quantity="one">%d on your other devices</item>
         <item quantity="other">%d on your other devices</item>

@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,6 +19,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,6 +42,12 @@ val IncognitoModeBannerBackgroundColor
     @Composable get() = MaterialTheme.colorScheme.primary
 val IndexingBannerBackgroundColor
     @Composable get() = MaterialTheme.colorScheme.secondary
+val RestoreBannerBackgroundColor
+    @Composable get() = MaterialTheme.colorScheme.secondaryContainer
+
+/** A restore the user hid, with [isRunning] false once it ended. */
+@Immutable
+data class RestoreBannerState(val text: String, val isRunning: Boolean)
 
 @Composable
 fun WarningBanner(
@@ -63,6 +71,8 @@ fun AppStateBanners(
     downloadedOnlyMode: Boolean,
     incognitoMode: Boolean,
     indexing: Boolean,
+    restore: RestoreBannerState?,
+    onRestoreClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -110,7 +120,24 @@ fun AppStateBanners(
         }.fastMap { it.measure(constraints) }
         val incognitoHeight = incognitoPlaceable.fastMaxBy { it.height }?.height ?: 0
 
-        layout(constraints.maxWidth, indexingHeight + downloadedOnlyHeight + incognitoHeight) {
+        val restorePlaceable = subcompose(3) {
+            AnimatedVisibility(
+                visible = restore != null,
+                enter = expandVertically(),
+                exit = shrinkVertically(),
+            ) {
+                val shown = restore ?: return@AnimatedVisibility
+                val top = (mainInsetsTop - indexingHeight - downloadedOnlyHeight - incognitoHeight).coerceAtLeast(0)
+                RestoreBanner(
+                    state = shown,
+                    onClick = onRestoreClick,
+                    modifier = Modifier.windowInsetsPadding(WindowInsets(top = top)),
+                )
+            }
+        }.fastMap { it.measure(constraints) }
+        val restoreHeight = restorePlaceable.fastMaxBy { it.height }?.height ?: 0
+
+        layout(constraints.maxWidth, indexingHeight + downloadedOnlyHeight + incognitoHeight + restoreHeight) {
             indexingPlaceable.fastForEach {
                 it.place(0, 0)
             }
@@ -119,6 +146,9 @@ fun AppStateBanners(
             }
             incognitoPlaceable.fastForEach {
                 it.place(0, indexingHeight + downloadedOnlyHeight)
+            }
+            restorePlaceable.fastForEach {
+                it.place(0, indexingHeight + downloadedOnlyHeight + incognitoHeight)
             }
         }
     }
@@ -152,6 +182,41 @@ private fun IncognitoModeBanner(modifier: Modifier = Modifier) {
         textAlign = TextAlign.Center,
         style = MaterialTheme.typography.labelMedium,
     )
+}
+
+@Composable
+private fun RestoreBanner(state: RestoreBannerState, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val density = LocalDensity.current
+    Row(
+        modifier = Modifier
+            .background(color = RestoreBannerBackgroundColor)
+            .clickable(onClick = onClick)
+            .fillMaxWidth()
+            .padding(4.dp)
+            .then(modifier),
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        var textHeight by remember { mutableStateOf(0.dp) }
+        if (state.isRunning) {
+            CircularProgressIndicator(
+                modifier = Modifier.requiredSize(textHeight),
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                strokeWidth = textHeight / 8,
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+        }
+        Text(
+            text = state.text,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.labelMedium,
+            onTextLayout = {
+                with(density) {
+                    textHeight = it.size.height.toDp()
+                }
+            },
+        )
+    }
 }
 
 @Composable
