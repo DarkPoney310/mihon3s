@@ -1,15 +1,20 @@
 package mihon.sync.merge
 
 import io.kotest.assertions.withClue
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
+import mihon.sync.codec.SyncCodec
 import mihon.sync.model.CategorySyncState
 import mihon.sync.model.ChapterSyncState
 import mihon.sync.model.HistorySyncState
 import mihon.sync.model.MangaSyncState
 import mihon.sync.model.MangaUserFields
 import mihon.sync.model.PreferencesSyncState
+import mihon.sync.model.RecordId
 import mihon.sync.model.Stamp
 import mihon.sync.model.Stamped
+import mihon.sync.model.SyncEntity
+import mihon.sync.model.SyncRecord
 import mihon.sync.model.TrackSyncState
 import org.junit.jupiter.api.Test
 import kotlin.random.Random
@@ -222,6 +227,85 @@ class SyncMergeTest {
             }
         }
     }
+
+    @Test
+    fun `a record unknown here is applied as it is`() {
+        val remote = record(manga())
+
+        SyncMerge.record(null, remote) shouldBe MergedRecord(toApply = remote, toPush = false)
+    }
+
+    @Test
+    fun `a record with the same user state changes nothing`() {
+        val local = manga().copy(title = "Refreshed", chapters = mapOf("/1" to chapter().copy(order = 5)))
+        val remote = manga().copy(chapters = mapOf("/1" to chapter()))
+
+        SyncMerge.record(record(local), record(remote)) shouldBe MergedRecord(toApply = null, toPush = false)
+    }
+
+    @Test
+    fun `a record is pushed only when the service lacks something`() {
+        val base = manga()
+        val changed = base.copy(categories = Stamped(setOf("new"), Stamp(5, "a")))
+
+        SyncMerge.record(record(changed), record(base)) shouldBe MergedRecord(toApply = null, toPush = true)
+
+        val (toApply, toPush) = SyncMerge.record(record(base), record(changed))
+        SyncCodec.decodeManga(toApply!!.payload) shouldBe changed
+        toPush shouldBe false
+    }
+
+    @Test
+    fun `resetting the page of a read chapter isn't pushed`() {
+        val remote = manga().copy(
+            chapters = mapOf(
+                "/1" to chapter(read = Stamped(true, Stamp(1, "b")), lastPageRead = Stamped(3, Stamp(2, "b"))),
+            ),
+        )
+
+        val (toApply, toPush) = SyncMerge.record(record(manga()), record(remote))
+
+        SyncCodec.decodeManga(toApply!!.payload).chapters.getValue("/1").lastPageRead?.value shouldBe 0
+        toPush shouldBe false
+    }
+
+    @Test
+    fun `the latest of a deletion and a change wins`() {
+        val change = record(manga().copy(categories = Stamped(emptySet(), Stamp(5, "a"))))
+        val older = change.copyDeleted(Stamp(4, "b"))
+        val newer = change.copyDeleted(Stamp(6, "b"))
+        val same = change.copyDeleted(Stamp(5, "a"))
+
+        SyncMerge.record(change, older) shouldBe MergedRecord(toApply = null, toPush = true)
+        SyncMerge.record(older, change) shouldBe MergedRecord(toApply = change, toPush = false)
+        SyncMerge.record(change, newer) shouldBe MergedRecord(toApply = newer, toPush = false)
+        SyncMerge.record(newer, change) shouldBe MergedRecord(toApply = null, toPush = true)
+        // Both sides have to settle a tie the same way
+        SyncMerge.record(change, same) shouldBe MergedRecord(toApply = same, toPush = false)
+        SyncMerge.record(same, change) shouldBe MergedRecord(toApply = null, toPush = true)
+        SyncMerge.record(older, newer) shouldBe MergedRecord(toApply = newer, toPush = false)
+    }
+
+    @Test
+    fun `category records are merged too`() {
+        fun category(name: String, at: Stamp) = SyncRecord(
+            id = RecordId(SyncEntity.CATEGORY, "one"),
+            payload = SyncCodec.encodeCategory(Stamped(CategorySyncState(name, order = 0, flags = 0), at)),
+            deletedAt = null,
+        )
+        val old = category("Old", Stamp(1, "a"))
+        val new = category("New", Stamp(2, "b"))
+
+        SyncMerge.record(old, new) shouldBe MergedRecord(toApply = new, toPush = false)
+        SyncMerge.record(new, old) shouldBe MergedRecord(toApply = null, toPush = true)
+        SyncMerge.record(new, new).toApply.shouldBeNull()
+        SyncMerge.record(new.copyDeleted(Stamp(1, "b")), new) shouldBe MergedRecord(toApply = new, toPush = false)
+    }
+
+    private fun record(manga: MangaSyncState) =
+        SyncRecord(RecordId(SyncEntity.MANGA, "1:/manga"), SyncCodec.encode(manga), deletedAt = null)
+
+    private fun SyncRecord.copyDeleted(at: Stamp) = SyncRecord(id, payload = ByteArray(0), deletedAt = at)
 
     private fun mergeChapter(local: ChapterSyncState, remote: ChapterSyncState): ChapterSyncState =
         SyncMerge.manga(

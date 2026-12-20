@@ -5,13 +5,18 @@ import mihon.sync.model.RecordId
 import mihon.sync.model.RemoteRecord
 import mihon.sync.model.VersionedRecord
 
-/** Moves records to and from the service the user picked. Merging is left to the caller. */
+/**
+ * Moves records to and from the service the user picked. Merging is left to the caller. Everything here throws a
+ * [SyncRemoteException] when the service can't be used.
+ */
 interface SyncConnector {
 
-    /** Writes the records whose expected version still matches and reports the others as conflicts. */
+    /**
+     * Writes the records the service has in the expected version, or doesn't have, and reports the others as conflicts.
+     */
     suspend fun push(records: List<VersionedRecord>): PushResult
 
-    /** Returns the records written after [cursor], or all of them when it's null. */
+    /** Returns the records written after [cursor], oldest first, or all of them when it's null. */
     suspend fun pull(cursor: SyncCursor?): SyncPull
 
     /** Emits when another device has written. */
@@ -29,3 +34,16 @@ data class SyncPull(val records: List<RemoteRecord>, val cursor: SyncCursor, val
 
 /** [limitBytes] is null when the service doesn't tell its limit. */
 data class SyncUsage(val usedBytes: Long, val limitBytes: Long?)
+
+class SyncRemoteException(
+    val problem: RemoteProblem,
+    cause: Throwable? = null,
+) : Exception("Sync service unavailable: $problem", cause)
+
+enum class RemoteProblem {
+    Offline,
+    ReadOnly,
+    Paused,
+    Unauthorized,
+    Unknown,
+}

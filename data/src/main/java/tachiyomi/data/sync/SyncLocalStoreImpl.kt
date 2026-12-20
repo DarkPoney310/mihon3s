@@ -1,7 +1,6 @@
 package tachiyomi.data.sync
 
 import app.cash.sqldelight.async.coroutines.awaitAsList
-import app.cash.sqldelight.async.coroutines.awaitAsOne
 import app.cash.sqldelight.async.coroutines.awaitAsOneOrNull
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
@@ -9,12 +8,11 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
 import mihon.sync.PendingRecord
 import mihon.sync.PushedRecord
 import mihon.sync.SyncLocalStore
 import mihon.sync.codec.SyncCodec
+import mihon.sync.merge.MergedRecord
 import mihon.sync.model.MangaSyncState
 import mihon.sync.model.RecordId
 import mihon.sync.model.RemoteRecord
@@ -45,25 +43,9 @@ class SyncLocalStoreImpl(
         changed + deleted
     }
 
-    override fun allRecords(batchSize: Int): Flow<List<PendingRecord>> = flow {
-        val categoryIds = database.syncQueries.getCategoryIds().awaitAsList()
-        val mangaIds = database.syncQueries.getSyncedMangaIds().awaitAsList()
-        val batches = categoryIds.chunked(batchSize).map { SyncEntity.CATEGORY to it } +
-            mangaIds.chunked(batchSize).map { SyncEntity.MANGA to it }
-
-        batches.forEach { (entity, localIds) ->
-            val records = database.transactionWithResult {
-                val reader = SyncStateReader(database, SyncDevices.load(database))
-                val readAt = database.syncQueries.getClock().awaitAsOne()
-                localIds.map { pending(reader.read(entity, it), readAt) }
-            }
-            emit(records)
-        }
-    }
-
     override suspend fun apply(
         remote: List<RemoteRecord>,
-        merge: (local: SyncRecord?, remote: SyncRecord) -> SyncRecord?,
+        merge: (local: SyncRecord?, remote: SyncRecord) -> MergedRecord,
     ) {
         database.transaction {
             database.syncQueries.setApplying(true)
@@ -87,7 +69,7 @@ class SyncLocalStoreImpl(
 
     private suspend fun applyCategory(
         remote: RemoteRecord,
-        merge: (local: SyncRecord?, remote: SyncRecord) -> SyncRecord?,
+        merge: (local: SyncRecord?, remote: SyncRecord) -> MergedRecord,
         devices: SyncDevices,
         reader: SyncStateReader,
         writer: SyncStateWriter,
@@ -96,25 +78,24 @@ class SyncLocalStoreImpl(
         val id = remote.record.id
         val localId = database.syncQueries.getCategoryIdBySyncId(id.key).awaitAsOneOrNull()
         val local = findTombstone(id, devices) ?: localId?.let { reader.readCategory(it) }
-        val merged = merge(local, remote.record)
-        setRemoteVersion(id, remote.version)
-        if (merged == null) return
-
-        clearTombstone(id)
-        val deletedAt = merged.deletedAt
-        if (deletedAt != null) {
-            writer.deleteCategory(id.key)
-            advanceClock(deletedAt)
-        } else {
-            val category = SyncCodec.decodeCategory(merged.payload)
-            categoryOrders[writer.writeCategory(id.key, category)] = category.value.order
-            advanceClock(category.at)
+        val (toApply, toPush) = merge(local, remote.record)
+        if (toApply != null) {
+            val deletedAt = toApply.deletedAt
+            if (deletedAt != null) {
+                writer.deleteCategory(id.key)
+                advanceClock(deletedAt)
+            } else {
+                val category = SyncCodec.decodeCategory(toApply.payload)
+                categoryOrders[writer.writeCategory(id.key, category)] = category.value.order
+                advanceClock(category.at)
+            }
         }
+        finishApplying(remote, toPush)
     }
 
     private suspend fun applyManga(
         remote: RemoteRecord,
-        merge: (local: SyncRecord?, remote: SyncRecord) -> SyncRecord?,
+        merge: (local: SyncRecord?, remote: SyncRecord) -> MergedRecord,
         devices: SyncDevices,
         reader: SyncStateReader,
         writer: SyncStateWriter,
@@ -122,24 +103,28 @@ class SyncLocalStoreImpl(
         val id = remote.record.id
         val localId = findMangaId(id)
         val current = localId?.let { reader.readManga(it) }
-        val merged = merge(findTombstone(id, devices) ?: current?.let(::mangaRecord), remote.record)
+        val (toApply, toPush) = merge(findTombstone(id, devices) ?: current?.let(::mangaRecord), remote.record)
+        if (toApply != null) {
+            val deletedAt = toApply.deletedAt
+            if (deletedAt != null) {
+                if (localId != null) writer.deleteManga(localId, deletedAt)
+                advanceClock(deletedAt)
+            } else {
+                val manga = SyncCodec.decodeManga(toApply.payload)
+                writer.writeManga(manga, localId, current)
+                advanceClock(manga.stamps().max())
+            }
+        }
+        finishApplying(remote, toPush)
+    }
+
+    private suspend fun finishApplying(remote: RemoteRecord, toPush: Boolean) {
+        val id = remote.record.id
         setRemoteVersion(id, remote.version)
-        if (merged == null) return
+        if (toPush) return
 
         clearTombstone(id)
-        val deletedAt = merged.deletedAt
-        if (deletedAt != null) {
-            if (localId != null) {
-                writer.deleteManga(localId, deletedAt)
-                // The deletion won over what was changed here
-                clearDirty(id.entity, localId, changedAt = Long.MAX_VALUE)
-            }
-            advanceClock(deletedAt)
-        } else {
-            val manga = SyncCodec.decodeManga(merged.payload)
-            writer.writeManga(manga, localId, current)
-            advanceClock(manga.stamps().max())
-        }
+        findLocalId(id)?.let { clearDirty(id.entity, it) }
     }
 
     override suspend fun markPushed(pushed: List<PushedRecord>) {
@@ -154,6 +139,10 @@ class SyncLocalStoreImpl(
                 }
             }
         }
+    }
+
+    override suspend fun forgetRemote() {
+        database.syncQueries.forgetRemote().await()
     }
 
     override suspend fun clearUserState() {
@@ -203,7 +192,7 @@ class SyncLocalStoreImpl(
         database.syncQueries.clearTombstone(entity = id.entity.name, syncKey = id.key, deletedAt = deletedAt)
     }
 
-    private suspend fun clearDirty(entity: SyncEntity, localId: Long, changedAt: Long) {
+    private suspend fun clearDirty(entity: SyncEntity, localId: Long, changedAt: Long = Long.MAX_VALUE) {
         database.syncQueries.clearDirty(entity = entity.name, localId = localId, changedAt = changedAt)
     }
 

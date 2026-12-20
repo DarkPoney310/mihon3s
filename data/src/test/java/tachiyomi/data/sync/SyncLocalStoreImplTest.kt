@@ -6,10 +6,10 @@ import io.kotest.matchers.maps.shouldContainExactly
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
-import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import mihon.sync.PushedRecord
 import mihon.sync.codec.SyncCodec
+import mihon.sync.merge.MergedRecord
 import mihon.sync.merge.SyncMerge
 import mihon.sync.model.CategorySyncState
 import mihon.sync.model.ChapterSyncState
@@ -64,10 +64,8 @@ class SyncLocalStoreImplTest {
         insertTrack()
         database.execute("UPDATE sync_state SET applying = 0")
 
-        val records = store.allRecords(10).toList().flatten().map { it.versioned.record }
-        val manga = records.filter {
-            it.id.entity == SyncEntity.MANGA
-        }.map { SyncCodec.decodeManga(it.payload) }.single()
+        store.forgetRemote()
+        val manga = pendingManga().single()
 
         manga.favoriteAt shouldBe Stamped(5L, Stamp(5, deviceId()))
         manga.user.at.millis shouldBe 1
@@ -77,18 +75,17 @@ class SyncLocalStoreImplTest {
     }
 
     @Test
-    fun `all records come in batches with categories first`() = runTest {
-        database.execute("INSERT INTO category(id, name, `order`, flags) VALUES (1, 'A', 0, 0)")
-        (1L..5L).forEach { database.insertManga(it, favoriteAt = 5) }
+    fun `everything is pending with categories first once the remote is forgotten`() = runTest {
+        apply(categoryRecord("cat", Stamped(CategorySyncState("A", 0, 0), Stamp(50, "b"))), remoteManga())
+        database.insertManga(20)
+        store.pendingRecords(10).shouldBeEmpty()
 
-        val batches = store.allRecords(2).toList()
+        store.forgetRemote()
 
-        batches.map { batch -> batch.map { it.versioned.record.id.entity } } shouldContainExactly listOf(
-            listOf(SyncEntity.CATEGORY, SyncEntity.CATEGORY),
-            listOf(SyncEntity.MANGA, SyncEntity.MANGA),
-            listOf(SyncEntity.MANGA, SyncEntity.MANGA),
-            listOf(SyncEntity.MANGA),
-        )
+        val pending = store.pendingRecords(10).map { it.versioned }
+        pending.take(2).map { it.record.id.key }.toSet() shouldBe setOf("default", "cat")
+        pending.drop(2).map { it.record.id.key } shouldContainExactly listOf("99:/new")
+        pending.mapNotNull { it.expectedVersion }.shouldBeEmpty()
     }
 
     @Test
@@ -131,10 +128,8 @@ class SyncLocalStoreImplTest {
         )
         apply(categoryRecord("cat", category), manga)
 
-        store.allRecords(10).toList().flatten().map { it.versioned.record }
-            .filter { it.id.entity == SyncEntity.MANGA }
-            .map { SyncCodec.decodeManga(it.payload) }
-            .single() shouldBe SyncCodec.decodeManga(manga.payload)
+        store.forgetRemote()
+        pendingManga().single() shouldBe SyncCodec.decodeManga(manga.payload)
     }
 
     @Test
@@ -182,7 +177,7 @@ class SyncLocalStoreImplTest {
         runCatching {
             store.apply(listOf(RemoteRecord(remoteManga(), 1), RemoteRecord(remoteManga(), 1))) { local, remote ->
                 check(local == null)
-                remote
+                SyncMerge.record(local, remote)
             }
         }.isFailure shouldBe true
 
@@ -230,7 +225,7 @@ class SyncLocalStoreImplTest {
         apply(remoteManga(chapters = mapOf("/chapter/1" to readChapter())))
         val id = remoteManga().id
 
-        store.apply(listOf(RemoteRecord(SyncRecord(id, ByteArray(0), Stamp(5_000, "b")), 2))) { _, remote -> remote }
+        apply(SyncRecord(id, ByteArray(0), Stamp(5_000, "b")))
 
         database.string("SELECT user_favorite_at FROM manga").shouldBeNull()
         database.rows("SELECT * FROM history").size shouldBe 1
@@ -244,9 +239,7 @@ class SyncLocalStoreImplTest {
             remoteManga(categories = setOf("cat")),
         )
 
-        store.apply(
-            listOf(RemoteRecord(SyncRecord(RecordId(SyncEntity.CATEGORY, "cat"), ByteArray(0), Stamp(60, "b")), 2)),
-        ) { _, remote -> remote }
+        apply(SyncRecord(RecordId(SyncEntity.CATEGORY, "cat"), ByteArray(0), Stamp(60, "b")))
 
         categoriesInOrder().shouldBeEmpty()
         database.string("SELECT user_favorite_at FROM manga").shouldNotBeNull()
@@ -274,10 +267,34 @@ class SyncLocalStoreImplTest {
         database.execute("DELETE FROM manga")
         var local: SyncRecord? = null
 
-        store.apply(listOf(RemoteRecord(remoteManga(), 2))) { found, remote -> remote.also { local = found } }
+        store.apply(listOf(RemoteRecord(remoteManga(), 2))) { found, remote ->
+            local = found
+            MergedRecord(toApply = remote, toPush = false)
+        }
 
         local?.deletedAt.shouldNotBeNull()
         database.rows("SELECT * FROM manga").size shouldBe 1
+        store.pendingRecords(10).shouldBeEmpty()
+    }
+
+    @Test
+    fun `a deletion newer than the remote stays pending`() = runTest {
+        apply(remoteManga())
+        database.execute("DELETE FROM manga")
+
+        apply(remoteManga())
+
+        database.rows("SELECT * FROM manga").shouldBeEmpty()
+        store.pendingRecords(10).single().versioned.record.deletedAt.shouldNotBeNull()
+    }
+
+    @Test
+    fun `a change the service already has is no longer pending`() = runTest {
+        database.insertManga(1, favoriteAt = 5)
+        val pushed = store.pendingRecords(10).map { it.versioned.record }
+
+        apply(*pushed.toTypedArray())
+
         store.pendingRecords(10).shouldBeEmpty()
     }
 
@@ -312,8 +329,9 @@ class SyncLocalStoreImplTest {
 
         TestDatabase.create().use { other ->
             val otherStore = SyncLocalStoreImpl(DatabaseBindings.providesDatabase(other.driver))
-            otherStore.apply(listOf(RemoteRecord(remoteManga(mapOf("/chapter/1" to readChapter())), 1)), ::merge)
-            otherStore.apply(listOf(RemoteRecord(record(pushed), 2)), ::merge)
+            listOf(remoteManga(mapOf("/chapter/1" to readChapter())), record(pushed)).forEach {
+                otherStore.apply(listOf(RemoteRecord(it, version = 1)), SyncMerge::record)
+            }
 
             other.rows("SELECT tracker_id FROM manga_track").flatten() shouldContainExactly listOf("3")
             other.rows("SELECT * FROM history").shouldBeEmpty()
@@ -334,25 +352,14 @@ class SyncLocalStoreImplTest {
 
         deviceId() shouldBe deviceId
         store.pendingRecords(10).shouldBeEmpty()
-        store.allRecords(10).toList().flatten().map { it.versioned.record.id.key } shouldContainExactly
-            listOf("default")
+        store.forgetRemote()
+        store.pendingRecords(10).map { it.versioned.record.id.key } shouldContainExactly listOf("default")
         database.rows("SELECT user_favorite_at, user_notes FROM manga").single() shouldBe listOf(null, "")
         database.long("SELECT sum(user_read) FROM chapter") shouldBe 0
     }
 
     private suspend fun apply(vararg records: SyncRecord) =
-        store.apply(records.map { RemoteRecord(it, version = 1) }, ::merge)
-
-    private fun merge(local: SyncRecord?, remote: SyncRecord): SyncRecord? = when {
-        local == null || local.deletedAt != null -> remote
-        remote.id.entity == SyncEntity.MANGA -> {
-            record(SyncMerge.manga(SyncCodec.decodeManga(local.payload), SyncCodec.decodeManga(remote.payload)))
-        }
-        else -> categoryRecord(
-            remote.id.key,
-            SyncMerge.category(SyncCodec.decodeCategory(local.payload), SyncCodec.decodeCategory(remote.payload)),
-        )
-    }
+        store.apply(records.map { RemoteRecord(it, version = 1) }, SyncMerge::record)
 
     private suspend fun pendingManga(): List<MangaSyncState> = store.pendingRecords(10)
         .map { it.versioned.record }

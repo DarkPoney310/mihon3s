@@ -5,6 +5,7 @@ import app.cash.sqldelight.async.coroutines.awaitAsOne
 import app.cash.sqldelight.async.coroutines.awaitAsOneOrNull
 import mihon.sync.model.CategorySyncState
 import mihon.sync.model.ChapterSyncState
+import mihon.sync.model.HistorySyncState
 import mihon.sync.model.MangaSyncState
 import mihon.sync.model.Stamp
 import mihon.sync.model.Stamped
@@ -93,7 +94,10 @@ internal class SyncStateWriter(
         }
         manga.chapters.forEach { (url, chapter) ->
             val currentChapter = current?.chapters?.get(url)
-            if (currentChapter == null || !chapter.hasSameUserState(currentChapter)) writeChapter(id, url, chapter)
+            if (currentChapter == null || !chapter.hasSameUserState(currentChapter)) {
+                val chapterId = writeChapterFields(id, url, chapter)
+                if (chapter.history != currentChapter?.history) writeHistory(id, chapterId, chapter.history)
+            }
         }
     }
 
@@ -165,23 +169,33 @@ internal class SyncStateWriter(
         )
     }
 
-    private suspend fun writeChapter(mangaId: Long, url: String, chapter: ChapterSyncState) {
-        val id = database.syncQueries.getChapterId(mangaId = mangaId, remoteUrl = url).awaitAsOneOrNull()
-            ?: database.syncQueries.insertChapter(
-                mangaId = mangaId,
-                remoteUrl = url,
-                remoteName = chapter.name,
-                remoteNumber = chapter.number,
-                remoteOrder = chapter.order,
-            )
-                .awaitAsOne()
+    /** Returns the local ID. */
+    private suspend fun writeChapterFields(mangaId: Long, url: String, chapter: ChapterSyncState): Long {
+        val read = chapter.read?.value ?: false
+        val bookmark = chapter.bookmark?.value ?: false
+        val lastPageRead = chapter.lastPageRead?.value ?: 0
 
-        database.syncQueries.updateChapter(
-            read = chapter.read?.value ?: false,
-            bookmark = chapter.bookmark?.value ?: false,
-            lastPageRead = chapter.lastPageRead?.value ?: 0,
-            id = id,
+        val currentId = database.syncQueries.getChapterId(mangaId = mangaId, remoteUrl = url).awaitAsOneOrNull()
+        if (currentId != null) {
+            database.syncQueries.updateChapter(
+                read = read,
+                bookmark = bookmark,
+                lastPageRead = lastPageRead,
+                id = currentId,
+            )
+        }
+        val id = currentId ?: database.syncQueries.insertChapter(
+            mangaId = mangaId,
+            remoteUrl = url,
+            remoteName = chapter.name,
+            remoteNumber = chapter.number,
+            remoteOrder = chapter.order,
+            read = read,
+            bookmark = bookmark,
+            lastPageRead = lastPageRead,
         )
+            .awaitAsOne()
+
         database.syncQueries.setChapterStamps(
             chapterId = id,
             readAt = chapter.read?.at?.millis,
@@ -192,23 +206,21 @@ internal class SyncStateWriter(
             lastPageReadBy = chapter.lastPageRead?.let { devices.getIndex(it.at.deviceId) } ?: 0,
             historyClearedUntil = chapter.historyClearedUntil,
         )
+        return id
+    }
 
-        val history = chapter.history
+    private suspend fun writeHistory(mangaId: Long, chapterId: Long, history: HistorySyncState?) {
         if (history == null) {
-            database.syncQueries.deleteHistory(id)
+            database.syncQueries.deleteHistory(chapterId)
         } else {
             database.syncQueries.setHistory(
                 mangaId = mangaId,
-                chapterId = id,
+                chapterId = chapterId,
                 readAt = Instant.fromEpochMilliseconds(history.readAt),
                 readDuration = history.readDurationMs,
             )
         }
     }
-
-    /** The name, number and order are left to the source. */
-    private fun ChapterSyncState.hasSameUserState(other: ChapterSyncState): Boolean =
-        copy(name = other.name, number = other.number, order = other.order) == other
 
     private companion object {
         const val DEFAULT_CATEGORY_ID = 0L

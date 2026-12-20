@@ -33,6 +33,18 @@ data class MangaSyncState(
             listOfNotNull(chapter.read, chapter.bookmark, chapter.lastPageRead).mapTo(this) { it.at }
         }
     }
+
+    /** Ignores what comes from the source, which can differ between devices. */
+    fun hasSameUserState(other: MangaSyncState): Boolean = withoutSourceFields() == other.withoutSourceFields()
+
+    private fun withoutSourceFields() = copy(
+        title = "",
+        cover = null,
+        author = null,
+        sourceName = "",
+        sourceLang = "",
+        chapters = chapters.mapValues { it.value.withoutSourceFields() },
+    )
 }
 
 data class MangaUserFields(val notes: String, val readerFlags: Long, val chapterFlags: Long)
@@ -48,7 +60,12 @@ data class ChapterSyncState(
     val history: HistorySyncState?,
     /** The user cleared the history of what was read up to then, in epoch milliseconds. */
     val historyClearedUntil: Long? = null,
-)
+) {
+    /** Ignores what comes from the source, which can differ between devices. */
+    fun hasSameUserState(other: ChapterSyncState): Boolean = withoutSourceFields() == other.withoutSourceFields()
+
+    internal fun withoutSourceFields() = copy(name = "", number = null, order = 0)
+}
 
 data class HistorySyncState(val readAt: Long, val readDurationMs: Long)
 

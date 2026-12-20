@@ -1,11 +1,15 @@
 package mihon.sync.merge
 
+import mihon.sync.codec.SyncCodec
 import mihon.sync.model.CategorySyncState
 import mihon.sync.model.ChapterSyncState
 import mihon.sync.model.HistorySyncState
 import mihon.sync.model.MangaSyncState
 import mihon.sync.model.PreferencesSyncState
+import mihon.sync.model.Stamp
 import mihon.sync.model.Stamped
+import mihon.sync.model.SyncEntity
+import mihon.sync.model.SyncRecord
 import mihon.sync.model.TrackSyncState
 
 /**
@@ -13,6 +17,52 @@ import mihon.sync.model.TrackSyncState
  * ends up with the same state.
  */
 object SyncMerge {
+
+    /** Between a deletion and a change, the latest wins. */
+    fun record(local: SyncRecord?, remote: SyncRecord): MergedRecord {
+        // A deletion is applied even to what isn't here, for later changes to be stamped after it
+        if (local == null) return MergedRecord(toApply = remote, toPush = false)
+        if (local.deletedAt == null && remote.deletedAt == null) return mergeStates(local, remote)
+
+        val localChange = lastChange(local)
+        val remoteChange = lastChange(remote)
+        val isLocalKept = localChange > remoteChange || (localChange == remoteChange && remote.deletedAt == null)
+        return if (isLocalKept) {
+            MergedRecord(toApply = null, toPush = true)
+        } else {
+            MergedRecord(toApply = remote, toPush = false)
+        }
+    }
+
+    private fun lastChange(record: SyncRecord): Stamp = record.deletedAt ?: when (record.id.entity) {
+        SyncEntity.MANGA -> SyncCodec.decodeManga(record.payload).stamps().max()
+        SyncEntity.CATEGORY -> SyncCodec.decodeCategory(record.payload).at
+        else -> error("${record.id.entity} isn't synced")
+    }
+
+    private fun mergeStates(local: SyncRecord, remote: SyncRecord): MergedRecord = when (local.id.entity) {
+        SyncEntity.MANGA -> {
+            val localManga = SyncCodec.decodeManga(local.payload)
+            val remoteManga = SyncCodec.decodeManga(remote.payload)
+            val merged = manga(localManga, remoteManga)
+            MergedRecord(
+                toApply = SyncRecord(local.id, SyncCodec.encode(merged), deletedAt = null)
+                    .takeUnless { merged.hasSameUserState(localManga) },
+                // Every device resets the page of read chapters by itself, so that alone isn't worth pushing
+                toPush = !merged.hasSameUserState(manga(null, remoteManga)),
+            )
+        }
+        SyncEntity.CATEGORY -> {
+            val localCategory = SyncCodec.decodeCategory(local.payload)
+            val remoteCategory = SyncCodec.decodeCategory(remote.payload)
+            val merged = category(localCategory, remoteCategory)
+            MergedRecord(
+                toApply = remote.takeUnless { merged == localCategory },
+                toPush = merged != remoteCategory,
+            )
+        }
+        else -> error("${local.id.entity} isn't synced")
+    }
 
     /** At least one side must be known. */
     fun manga(local: MangaSyncState?, remote: MangaSyncState?): MangaSyncState {
@@ -99,3 +149,6 @@ object SyncMerge {
     // A merge resets the page of a read chapter without stamping it again, so the reset has to win against its origin
     private val lastPageReadOrder = compareBy<Stamped<Int>> { it.at }.thenByDescending { it.value }
 }
+
+/** [toApply] is null when this device has it all, and [toPush] is false when the service does. */
+data class MergedRecord(val toApply: SyncRecord?, val toPush: Boolean)

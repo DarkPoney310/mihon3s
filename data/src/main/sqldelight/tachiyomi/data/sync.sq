@@ -522,10 +522,6 @@ BEGIN
     AND sync_key = (SELECT source_id || ':' || remote_url FROM manga WHERE id = new.local_id);
 END;
 
-getClock:
-SELECT clock
-FROM sync_state;
-
 -- Moves the clock past a stamp from another device
 advanceClock:
 UPDATE sync_state
@@ -587,11 +583,6 @@ INSERT INTO sync_remote_version(entity, sync_key, version)
 VALUES (:entity, :syncKey, :version)
 ON CONFLICT(entity, sync_key) DO UPDATE SET version = excluded.version;
 
-getCategoryIds:
-SELECT category_id
-FROM sync_category
-ORDER BY category_id;
-
 getCategoryById:
 SELECT C.id, C.name, C.`order`, C.flags, S.sync_id, S.modified_at, S.modified_by
 FROM category C
@@ -641,14 +632,6 @@ SELECT id
 FROM manga
 WHERE source_id = :sourceId
 AND remote_url = :remoteUrl;
-
-getSyncedMangaIds:
-SELECT id
-FROM manga
-WHERE user_favorite_at IS NOT NULL
-OR EXISTS (SELECT 1 FROM history WHERE history.manga_id = manga.id)
-OR EXISTS (SELECT 1 FROM sync_manga WHERE sync_manga.manga_id = manga.id)
-ORDER BY id;
 
 getMangaById:
 SELECT
@@ -795,7 +778,8 @@ INSERT INTO chapter(
     state_date_fetch
 )
 VALUES (
-    :mangaId, :remoteUrl, :remoteName, :remoteNumber, :remoteOrder, '[]', CAST('{}' AS BLOB), 0, '{}', 0, 0, 0, 0, 0
+    :mangaId, :remoteUrl, :remoteName, :remoteNumber, :remoteOrder, '[]', CAST('{}' AS BLOB), 0, '{}', 0, :read,
+    :bookmark, :lastPageRead, 0
 )
 RETURNING id;
 
@@ -828,6 +812,24 @@ ON CONFLICT(chapter_id) DO UPDATE SET read_at = excluded.read_at, read_duration 
 deleteHistory:
 DELETE FROM history
 WHERE chapter_id = :chapterId;
+
+-- Everything that is synced becomes pending, changed or not
+forgetRemote {
+    DELETE FROM sync_remote_version;
+
+    INSERT OR IGNORE INTO sync_dirty(entity, local_id, changed_at)
+    SELECT 'CATEGORY', category_id, clock
+    FROM sync_category
+    JOIN sync_state;
+
+    INSERT OR IGNORE INTO sync_dirty(entity, local_id, changed_at)
+    SELECT 'MANGA', manga.id, clock
+    FROM manga
+    JOIN sync_state
+    WHERE user_favorite_at IS NOT NULL
+    OR EXISTS (SELECT 1 FROM history WHERE history.manga_id = manga.id)
+    OR EXISTS (SELECT 1 FROM sync_manga WHERE sync_manga.manga_id = manga.id);
+}
 
 clearUserState {
     UPDATE manga
