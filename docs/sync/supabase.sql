@@ -94,9 +94,7 @@ begin
             deleted_by = excluded.deleted_by,
             device_id = excluded.device_id,
             version = excluded.version
-        -- A device knows what it wrote itself, even when the connection was lost before it got the version
-        where r.version = (item ->> 'expected_version')::bigint
-        or r.device_id = excluded.device_id;
+        where r.version = (item ->> 'expected_version')::bigint;
 
         if found then
             last_version := last_version + 1;

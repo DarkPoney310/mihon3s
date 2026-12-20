@@ -20,8 +20,8 @@ interface SyncLocalStore {
     suspend fun pendingRecords(limit: Int): List<PendingRecord>
 
     /**
-     * Writes what [merge] makes of each remote record and of what this device has. What has nothing left to push is no
-     * longer pending. Both happen in one transaction, so a change the user makes meanwhile isn't lost. The categories a
+     * Writes what [merge] makes of each remote record and of what this device has. It becomes pending when the service
+     * lacks something of it, and stops being when not. Both happen in one transaction, so a change the user makes meanwhile isn't lost. The categories a
      * manga is in have to come before it or along with it, as it leaves those that are unknown.
      */
     suspend fun apply(remote: List<RemoteRecord>, merge: (local: SyncRecord?, remote: SyncRecord) -> MergedRecord)

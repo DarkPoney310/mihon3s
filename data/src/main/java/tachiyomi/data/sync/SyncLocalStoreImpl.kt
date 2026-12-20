@@ -186,10 +186,23 @@ class SyncLocalStoreImpl(
     private suspend fun finishApplying(remote: RemoteRecord, toPush: Boolean) {
         val id = remote.record.id
         setRemoteVersion(id, remote.version)
-        if (toPush) return
+        if (toPush) {
+            markPending(id)
+        } else {
+            clearTombstone(id)
+            clearPending(id)
+        }
+    }
 
-        clearTombstone(id)
-        clearPending(id)
+    /** It usually is already, unless another device has put back an older state. */
+    private suspend fun markPending(id: RecordId) {
+        // A deletion is pending for as long as there is a tombstone
+        if (database.syncQueries.getTombstone(id.entity.name, id.key).awaitAsOneOrNull() != null) return
+        if (id.entity in ENTITIES_WITH_TABLES) {
+            findLocalId(id)?.let { database.syncQueries.markDirty(entity = id.entity.name, localId = it) }
+        } else {
+            database.syncQueries.markRecordPending(entity = id.entity.name, syncKey = id.key)
+        }
     }
 
     private suspend fun clearPending(id: RecordId, changedAt: Long = Long.MAX_VALUE) {

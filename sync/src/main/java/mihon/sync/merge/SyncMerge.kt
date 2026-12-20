@@ -18,11 +18,11 @@ import mihon.sync.model.TrackSyncState
  */
 object SyncMerge {
 
-    /** Between a deletion and a change, the latest wins. */
-    fun record(local: SyncRecord?, remote: SyncRecord): MergedRecord {
+    /** Between a deletion and a change, the latest wins. History from before [historySince] isn't pushed. */
+    fun record(local: SyncRecord?, remote: SyncRecord, historySince: Long = 0): MergedRecord {
         // A deletion is applied even to what isn't here, for later changes to be stamped after it
         if (local == null) return MergedRecord(toApply = remote, toPush = false)
-        if (local.deletedAt == null && remote.deletedAt == null) return mergeStates(local, remote)
+        if (local.deletedAt == null && remote.deletedAt == null) return mergeStates(local, remote, historySince)
 
         val localChange = lastChange(local)
         val remoteChange = lastChange(remote)
@@ -42,7 +42,11 @@ object SyncMerge {
         SyncEntity.PREFERENCES -> SyncCodec.decodePreferences(record.payload).values.values.maxOf { it.at }
     }
 
-    private fun mergeStates(local: SyncRecord, remote: SyncRecord): MergedRecord = when (local.id.entity) {
+    private fun mergeStates(
+        local: SyncRecord,
+        remote: SyncRecord,
+        historySince: Long,
+    ): MergedRecord = when (local.id.entity) {
         SyncEntity.MANGA -> {
             val localManga = SyncCodec.decodeManga(local.payload)
             val remoteManga = SyncCodec.decodeManga(remote.payload)
@@ -51,7 +55,8 @@ object SyncMerge {
                 toApply = SyncRecord(local.id, SyncCodec.encode(merged), deletedAt = null)
                     .takeUnless { merged.hasSameUserState(localManga) },
                 // Every device resets the page of read chapters by itself, so that alone isn't worth pushing
-                toPush = !merged.hasSameUserState(manga(null, remoteManga)),
+                toPush = !merged.withoutHistoryBefore(historySince)
+                    .hasSameUserState(manga(null, remoteManga).withoutHistoryBefore(historySince)),
             )
         }
         SyncEntity.CATEGORY -> mergeLatest(local, remote, SyncCodec::decodeCategory)
@@ -142,7 +147,8 @@ object SyncMerge {
         return latest.copy(value = latest.value?.copy(lastChapterRead = lastChapterRead))
     }
 
-    private fun <T> latest(a: Stamped<T>, b: Stamped<T>): Stamped<T> = if (a.at >= b.at) a else b
+    /** A device may not be able to keep a value as it is. [b] being the remote one, it doesn't send it back then. */
+    private fun <T> latest(a: Stamped<T>, b: Stamped<T>): Stamped<T> = if (a.at > b.at) a else b
 
     private fun <T> latestOrNull(a: Stamped<T>?, b: Stamped<T>?): Stamped<T>? =
         if (a == null || b == null) a ?: b else latest(a, b)

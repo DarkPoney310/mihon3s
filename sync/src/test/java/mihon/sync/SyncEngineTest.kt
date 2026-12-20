@@ -5,7 +5,9 @@ import io.kotest.matchers.comparables.shouldBeLessThanOrEqualTo
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.runTest
+import mihon.sync.codec.SyncCodec
 import mihon.sync.model.SyncEntity
+import mihon.sync.model.VersionedRecord
 import org.junit.jupiter.api.Test
 
 class SyncEngineTest {
@@ -241,6 +243,59 @@ class SyncEngineTest {
 
         a.store.readChapters("/manga") shouldBe setOf("/1")
         b.store.readChapters("/manga") shouldBe setOf("/1")
+    }
+
+    @Test
+    fun `a device put back to an older state undoes nothing`() = runTest {
+        a.store.addManga("/manga")
+        syncAll(a, b)
+        val olderStore = a.store.copy()
+        a.store.setRead("/manga", "/1")
+        syncAll(a, b)
+
+        // Its cursor tells it has received everything, and its state that it hasn't
+        olderStore.setRead("/manga", "/2")
+        val outcome = SyncEngine(olderStore, service, a.cursor).sync()
+        b.sync()
+
+        outcome shouldBe SyncOutcome.Success(pushed = 1, pulled = 1)
+        olderStore.readChapters("/manga") shouldBe setOf("/1", "/2")
+        b.store.readChapters("/manga") shouldBe setOf("/1", "/2")
+    }
+
+    @Test
+    fun `a device that knows more than the service tells it again`() = runTest {
+        a.store.addManga("/manga")
+        a.sync()
+        val older = service.records.values.single()
+        a.store.setRead("/manga", "/1")
+        syncAll(a, b)
+
+        val current = service.records.values.single()
+        val _ = service.push(listOf(VersionedRecord(older.record, current.version)))
+        syncAll(a, b, a, b)
+
+        SyncCodec.decodeManga(service.records.values.single().record.payload).chapters.keys shouldBe setOf("/1")
+        val pushes = service.pushes.size
+        syncAll(a, b)
+        service.pushes.size shouldBe pushes
+    }
+
+    @Test
+    fun `devices that leave old history out don't send it back and forth`() = runTest {
+        a.store.addManga("/manga")
+        a.store.setRead("/manga", "/old")
+        syncAll(a, b)
+        now += 1_000
+        val since = now
+        a.store.setRead("/manga", "/new")
+
+        repeat(3) {
+            listOf(a, b).forEach { val _ = SyncEngine(it.store, service, it.cursor, historySince = since).sync() }
+        }
+
+        service.pushes.size shouldBe 2
+        b.store.manga("/manga").chapters.values.all { it.history != null } shouldBe true
     }
 
     @Test

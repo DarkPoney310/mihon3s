@@ -1,6 +1,7 @@
 package mihon.sync
 
 import mihon.sync.codec.SyncCodec
+import mihon.sync.merge.MergedRecord
 import mihon.sync.merge.SyncMerge
 import mihon.sync.model.RemoteRecord
 import mihon.sync.model.SyncEntity
@@ -41,6 +42,10 @@ class SyncEngine(
 
     private suspend fun pull(): Int = applyPulled(fetch(cursorStore.get()))
 
+    /** What can't be explained by the last changes takes everything again, as after an older copy of the app's data. */
+    private suspend fun pullConflicts(retries: Int): Int =
+        applyPulled(fetch(if (retries == 1) cursorStore.get() else null))
+
     private suspend fun replaceLocal(): Int {
         // Nothing is cleared before all there is to replace it has been received
         val account = fetch(cursor = null)
@@ -64,11 +69,14 @@ class SyncEngine(
     /** Applies in small batches, to let the app write in between. Starting over after some of them does no harm. */
     private suspend fun applyPulled(pull: SyncPull): Int {
         val (categories, others) = pull.records.partition { it.record.id.entity == SyncEntity.CATEGORY }
-        if (categories.isNotEmpty()) store.apply(categories, SyncMerge::record)
-        others.chunked(APPLY_BATCH_SIZE).forEach { store.apply(it, SyncMerge::record) }
+        if (categories.isNotEmpty()) store.apply(categories, ::merge)
+        others.chunked(APPLY_BATCH_SIZE).forEach { store.apply(it, ::merge) }
         cursorStore.set(pull.cursor)
         return pull.records.size
     }
+
+    private fun merge(local: SyncRecord?, remote: SyncRecord): MergedRecord =
+        SyncMerge.record(local, remote, historySince)
 
     private suspend fun pushPending(): PushCount {
         var count = PushCount(pushed = 0, pulled = 0)
@@ -87,7 +95,7 @@ class SyncEngine(
             if (result.conflicts.isNotEmpty()) {
                 if (retries == MAX_RETRIES) throw SyncRemoteException(RemoteProblem.Unknown)
                 retries++
-                count = count.copy(pulled = count.pulled + pull())
+                count = count.copy(pulled = count.pulled + pullConflicts(retries))
             } else {
                 retries = 0
                 // What changes meanwhile is left to the next sync, or this one would go on for as long as someone reads

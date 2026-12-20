@@ -18,7 +18,7 @@ import mihon.sync.model.SyncRecord
 import mihon.sync.model.VersionedRecord
 
 /** A device in memory, with what its user can do to it. */
-class FakeLocalStore(private val deviceId: String, now: () -> Long) : SyncLocalStore {
+class FakeLocalStore(private val deviceId: String, private val now: () -> Long) : SyncLocalStore {
 
     private val clock = SyncClock(deviceId, now)
     private val records = mutableMapOf<RecordId, SyncRecord>()
@@ -27,6 +27,13 @@ class FakeLocalStore(private val deviceId: String, now: () -> Long) : SyncLocalS
 
     /** Runs each time records are about to be applied. */
     var beforeApply: () -> Unit = {}
+
+    /** The same device with an older state, as when the data of the app is put back from a copy. */
+    fun copy() = FakeLocalStore(deviceId, now).also {
+        it.records += records
+        it.versions += versions
+        it.changedAt += changedAt
+    }
 
     fun addManga(url: String, categories: Set<String> = emptySet()) {
         val stamp = clock.next()
@@ -110,7 +117,11 @@ class FakeLocalStore(private val deviceId: String, now: () -> Long) : SyncLocalS
                 records[record.id] = toApply
                 clock.observe(lastChange(toApply))
             }
-            if (!toPush) changedAt -= record.id
+            if (!toPush) {
+                changedAt -= record.id
+            } else if (record.id !in changedAt) {
+                changedAt[record.id] = 0
+            }
             versions[record.id] = version
         }
     }

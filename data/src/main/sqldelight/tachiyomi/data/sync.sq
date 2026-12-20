@@ -537,6 +537,11 @@ WHERE entity = :entity
 AND local_id = :localId
 AND changed_at <= :changedAt;
 
+-- Leaves it as it is when it's pending already
+markDirty:
+INSERT OR IGNORE INTO sync_dirty(entity, local_id, changed_at)
+VALUES (:entity, :localId, (SELECT clock FROM sync_state));
+
 getTombstones:
 SELECT entity, sync_key, deleted_at
 FROM sync_tombstone
@@ -610,6 +615,13 @@ setPendingRecord:
 INSERT INTO sync_record(entity, sync_key, payload, pending_at)
 VALUES (:entity, :syncKey, :payload, (SELECT clock FROM sync_state))
 ON CONFLICT(entity, sync_key) DO UPDATE SET payload = excluded.payload, pending_at = excluded.pending_at;
+
+markRecordPending:
+UPDATE sync_record
+SET pending_at = (SELECT clock FROM sync_state)
+WHERE entity = :entity
+AND sync_key = :syncKey
+AND pending_at IS NULL;
 
 clearPendingRecord:
 UPDATE sync_record

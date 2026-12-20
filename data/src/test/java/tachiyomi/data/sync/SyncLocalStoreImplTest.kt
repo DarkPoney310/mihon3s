@@ -302,6 +302,19 @@ class SyncLocalStoreImplTest {
     }
 
     @Test
+    fun `what the service lost becomes pending again`() = runTest {
+        val read = remoteManga(chapters = mapOf("/chapter/1" to readChapter()))
+        val category = Stamped(CategorySyncState("New", 0, 0), Stamp(60, "b"))
+        apply(categoryRecord("cat", category), read)
+        store.pendingRecords(10).shouldBeEmpty()
+
+        apply(categoryRecord("cat", Stamped(CategorySyncState("Old", 0, 0), Stamp(50, "b"))), remoteManga())
+
+        store.pendingRecords(10).map { it.versioned.record.id.key } shouldContainExactly listOf("cat", "99:/new")
+        pendingManga().single().chapters.keys shouldBe setOf("/chapter/1")
+    }
+
+    @Test
     fun `a change made while pushing stays pending`() = runTest {
         database.insertManga(1, favoriteAt = 5)
         val pending = store.pendingRecords(10)
@@ -333,7 +346,9 @@ class SyncLocalStoreImplTest {
         TestDatabase.create().use { other ->
             val otherStore = SyncLocalStoreImpl(DatabaseBindings.providesDatabase(other.driver), FakeDeviceState())
             listOf(remoteManga(mapOf("/chapter/1" to readChapter())), record(pushed)).forEach {
-                otherStore.apply(listOf(RemoteRecord(it, version = 1)), SyncMerge::record)
+                otherStore.apply(listOf(RemoteRecord(it, version = 1))) { local, remote ->
+                    SyncMerge.record(local, remote)
+                }
             }
 
             other.rows("SELECT tracker_id FROM manga_track").flatten() shouldContainExactly listOf("3")
@@ -422,7 +437,7 @@ class SyncLocalStoreImplTest {
     }
 
     private suspend fun apply(vararg records: SyncRecord) =
-        store.apply(records.map { RemoteRecord(it, version = 1) }, SyncMerge::record)
+        store.apply(records.map { RemoteRecord(it, version = 1) }) { local, remote -> SyncMerge.record(local, remote) }
 
     private suspend fun pendingManga(): List<MangaSyncState> = store.pendingRecords(10)
         .map { it.versioned.record }
