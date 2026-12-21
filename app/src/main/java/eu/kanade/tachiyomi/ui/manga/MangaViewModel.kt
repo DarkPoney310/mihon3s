@@ -78,6 +78,7 @@ import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
 import mihon.domain.chapter.interactor.FilterChaptersForDownload
 import mihon.domain.source.interactor.UpdateMangaFromRemote
+import mihon.domain.sync.interactor.GetUnfetchedManga
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.CheckboxState
 import tachiyomi.core.common.preference.TriState
@@ -141,6 +142,7 @@ class MangaViewModel(
     private val setMangaCategories: SetMangaCategories,
     private val filterChaptersForDownload: FilterChaptersForDownload,
     private val updateMangaFromRemote: UpdateMangaFromRemote,
+    private val getUnfetchedManga: GetUnfetchedManga,
     private val sourceManager: SourceManager,
     private val refreshTracks: RefreshTracks,
     private val coverCache: CoverCache,
@@ -325,7 +327,7 @@ class MangaViewModel(
             val loadedState = state.filterIsInstance<State.Success>().first()
             val manga = loadedState.manga
             val needRefreshInfo = !manga.initialized
-            val needRefreshChapter = loadedState.chapters.isEmpty()
+            val needRefreshChapter = loadedState.chapters.isEmpty() || mangaId in getUnfetchedManga.await()
 
             // Fetch info-chapters when needed
             if (needRefreshInfo || needRefreshChapter) {

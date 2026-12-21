@@ -1,6 +1,7 @@
 package mihon.feature.sync
 
 import android.content.Context
+import eu.kanade.tachiyomi.data.library.LibraryUpdateWorker
 import eu.kanade.tachiyomi.util.system.networkAvailableAsFlow
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
@@ -21,6 +22,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import mihon.domain.sync.interactor.GetUnfetchedManga
 import mihon.domain.sync.interactor.RunSync
 import mihon.sync.RemoteProblem
 import mihon.sync.SyncConnector
@@ -52,6 +54,7 @@ class SyncSchedulerTest {
             listeners--
         }
     }
+    private val unfetchedManga = MutableStateFlow(emptySet<Long>())
     private var listeners = 0
     private var syncs = 0
     private var syncDuration = Duration.ZERO
@@ -61,6 +64,8 @@ class SyncSchedulerTest {
         mockkObject(SyncWorker.Companion)
         every { SyncWorker.setupTask(any(), any()) } just runs
         every { SyncWorker.startNow(any()) } just runs
+        mockkObject(LibraryUpdateWorker.Companion)
+        every { LibraryUpdateWorker.fetchUnfetched(any()) } just runs
         mockkStatic(Context::networkAvailableAsFlow)
         every { context.networkAvailableAsFlow() } returns networks
         networks.tryEmit(Unit) shouldBe true
@@ -186,6 +191,23 @@ class SyncSchedulerTest {
         listeners shouldBe 1
     }
 
+    @Test
+    fun `what a first sync brings is completed once, when it has it all`() = scheduling {
+        repeat(3) { count ->
+            unfetchedManga.value = (0L..count).toSet()
+            advanceTimeBy(9.seconds)
+        }
+        verify(exactly = 0) { LibraryUpdateWorker.fetchUnfetched(any()) }
+
+        advanceTimeBy(2.seconds)
+        verify(exactly = 1) { LibraryUpdateWorker.fetchUnfetched(context) }
+
+        // Nothing is left to complete
+        unfetchedManga.value = emptySet()
+        advanceTimeBy(60.seconds)
+        verify(exactly = 1) { LibraryUpdateWorker.fetchUnfetched(any()) }
+    }
+
     private fun scheduling(signedIn: Boolean = true, test: suspend TestScope.(SyncScheduler) -> Unit) = runTest {
         if (!signedIn) account.value = null
         val connector = mockk<SyncConnector> { every { remoteChanges() } answers { remoteChanges } }
@@ -201,7 +223,8 @@ class SyncSchedulerTest {
                 null
             }
         }
-        val scheduler = SyncScheduler(context, backgroundScope, accountManager, store, runSync)
+        val getUnfetchedManga = mockk<GetUnfetchedManga> { every { subscribe() } returns unfetchedManga }
+        val scheduler = SyncScheduler(context, backgroundScope, accountManager, store, runSync, getUnfetchedManga)
         scheduler.start()
         runCurrent()
 

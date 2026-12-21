@@ -16,6 +16,7 @@ import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import mihon.domain.manga.model.toDomain
 import mihon.domain.source.models.RemoteMangaUpdate
+import mihon.sync.SyncMangaRepository
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.repository.ChapterRepository
@@ -38,6 +39,7 @@ class UpdateMangaFromRemote(
     private val coverCache: CoverCache,
     private val libraryPreferences: LibraryPreferences,
     private val downloadManager: DownloadManager,
+    private val syncMangaRepository: SyncMangaRepository,
 ) {
     suspend operator fun invoke(
         manga: Manga,
@@ -74,6 +76,9 @@ class UpdateMangaFromRemote(
                 fetchDetails = true,
                 fetchChapters = updateChapters,
             )
+            // The user added it on another device, so its chapters were out by then
+            val backCatalogueDate = manga.favoriteAt
+                ?.takeIf { updateChapters && syncMangaRepository.isUnfetched(manga.id) }
             val newChapters = coroutineScope {
                 val sourceChapters = async { update.chapters() }
                 val fetchedManga = update.manga()
@@ -90,8 +95,10 @@ class UpdateMangaFromRemote(
                     source = source,
                     manualFetch = manualFetch,
                     fetchWindow = fetchWindow,
+                    backCatalogueDate = backCatalogueDate,
                 )
             }
+            if (backCatalogueDate != null) syncMangaRepository.setFetched(manga.id, backCatalogueDate)
             val updatedManga = mangaRepository.getMangaById(manga.id)
 
             Result.success(RemoteMangaUpdate(manga = updatedManga, newChapters = newChapters))

@@ -4,6 +4,7 @@ import android.content.Context
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import eu.kanade.tachiyomi.data.library.LibraryUpdateWorker
 import eu.kanade.tachiyomi.util.system.networkAvailableAsFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
@@ -13,9 +14,11 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.dropWhile
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
+import mihon.domain.sync.interactor.GetUnfetchedManga
 import mihon.domain.sync.interactor.RunSync
 import mihon.sync.SyncLocalStore
 import tachiyomi.core.common.util.system.logcat
@@ -30,6 +33,7 @@ class SyncScheduler(
     private val accountManager: SyncAccountManager,
     private val store: SyncLocalStore,
     private val runSync: RunSync,
+    private val getUnfetchedManga: GetUnfetchedManga,
 ) {
     private val isForeground = MutableStateFlow(false)
 
@@ -64,6 +68,13 @@ class SyncScheduler(
                 .debounce(LOCAL_CHANGE_DELAY)
                 .collect { requests.send(Unit) }
         }
+        launch {
+            getUnfetchedManga.subscribe()
+                // A first sync brings them a few at a time
+                .debounce(UNFETCHED_DELAY)
+                .filter { it.isNotEmpty() }
+                .collect { LibraryUpdateWorker.fetchUnfetched(context) }
+        }
 
         // The process can also start in the background, where there is nothing to do yet
         isForeground.dropWhile { !it }.collectLatest { isForeground ->
@@ -84,5 +95,6 @@ class SyncScheduler(
 
     private companion object {
         val LOCAL_CHANGE_DELAY = 5.seconds
+        val UNFETCHED_DELAY = 10.seconds
     }
 }

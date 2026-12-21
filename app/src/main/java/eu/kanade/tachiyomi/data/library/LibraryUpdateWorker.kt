@@ -47,6 +47,7 @@ import mihon.app.di.appGraph
 import mihon.core.metro.metroGraph
 import mihon.domain.chapter.interactor.FilterChaptersForDownload
 import mihon.domain.source.interactor.UpdateMangaFromRemote
+import mihon.domain.sync.interactor.GetUnfetchedManga
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.getAndSet
 import tachiyomi.core.common.util.system.logcat
@@ -102,6 +103,8 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
 
     @Inject private lateinit var updateMangaFromRemote: UpdateMangaFromRemote
 
+    @Inject private lateinit var getUnfetchedManga: GetUnfetchedManga
+
     @Inject private lateinit var notifier: LibraryUpdateNotifier
 
     private var mangaToUpdate: List<LibraryManga> = mutableListOf()
@@ -125,10 +128,15 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
 
         setForegroundSafely()
 
-        libraryPreferences.lastUpdatedTimestamp.set(Clock.System.now().toEpochMilliseconds())
+        if (tags.contains(WORK_NAME_UNFETCHED)) {
+            val unfetchedIds = getUnfetchedManga.await()
+            mangaToUpdate = getLibraryManga.await().filter { it.manga.id in unfetchedIds }.sortedBy { it.manga.title }
+        } else {
+            libraryPreferences.lastUpdatedTimestamp.set(Clock.System.now().toEpochMilliseconds())
 
-        val categoryId = inputData.getLong(KEY_CATEGORY, -1L)
-        addMangaToQueue(categoryId)
+            val categoryId = inputData.getLong(KEY_CATEGORY, -1L)
+            addMangaToQueue(categoryId)
+        }
 
         return withContext(Dispatchers.IO) {
             try {
@@ -257,7 +265,7 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
         val hasDownloads = AtomicBoolean(false)
         val timeZone = TimeZone.currentSystemDefault()
         val fetchWindow = fetchInterval.getWindow(Clock.System.now().toLocalDateTime(timeZone).date, timeZone)
-        val updateDetails = libraryPreferences.autoUpdateMetadata.get()
+        val updateDetails = libraryPreferences.autoUpdateMetadata.get() || tags.contains(WORK_NAME_UNFETCHED)
 
         coroutineScope {
             mangaToUpdate.groupBy { it.manga.source }.values
@@ -431,6 +439,7 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
         private const val TAG = "LibraryUpdate"
         private const val WORK_NAME_AUTO = "LibraryUpdate-auto"
         private const val WORK_NAME_MANUAL = "LibraryUpdate-manual"
+        private const val WORK_NAME_UNFETCHED = "LibraryUpdate-unfetched"
 
         private const val ERROR_LOG_HELP_URL = "https://mihon.app/docs/guides/troubleshooting/"
 
@@ -448,29 +457,6 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
             val preferences = context.appGraph.libraryPreferences
             val interval = prefInterval ?: preferences.autoUpdateInterval.get()
             if (interval > 0) {
-                val restrictions = preferences.autoUpdateDeviceRestrictions.get()
-                val networkType = if (DEVICE_NETWORK_NOT_METERED in restrictions) {
-                    NetworkType.UNMETERED
-                } else {
-                    NetworkType.CONNECTED
-                }
-                val networkRequest = NetworkRequest.Builder().apply {
-                    removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
-                    if (DEVICE_ONLY_ON_WIFI in restrictions) {
-                        addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-                    }
-                    if (DEVICE_NETWORK_NOT_METERED in restrictions) {
-                        addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-                    }
-                }
-                    .build()
-                val constraints = Constraints.Builder()
-                    // 'networkRequest' only applies to Android 9+, otherwise 'networkType' is used
-                    .setRequiredNetworkRequest(networkRequest, networkType)
-                    .setRequiresCharging(DEVICE_CHARGING in restrictions)
-                    .setRequiresBatteryNotLow(true)
-                    .build()
-
                 val request = PeriodicWorkRequestBuilder<LibraryUpdateWorker>(
                     interval.toLong(),
                     TimeUnit.HOURS,
@@ -479,7 +465,7 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
                 )
                     .addTag(TAG)
                     .addTag(WORK_NAME_AUTO)
-                    .setConstraints(constraints)
+                    .setConstraints(getConstraints(preferences))
                     .setBackoffCriteria(BackoffPolicy.LINEAR, 10, TimeUnit.MINUTES)
                     .build()
 
@@ -491,6 +477,44 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
             } else {
                 context.workManager.cancelUniqueWork(WORK_NAME_AUTO)
             }
+        }
+
+        private fun getConstraints(preferences: LibraryPreferences): Constraints {
+            val restrictions = preferences.autoUpdateDeviceRestrictions.get()
+            val networkType = if (DEVICE_NETWORK_NOT_METERED in restrictions) {
+                NetworkType.UNMETERED
+            } else {
+                NetworkType.CONNECTED
+            }
+            val networkRequest = NetworkRequest.Builder().apply {
+                removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                if (DEVICE_ONLY_ON_WIFI in restrictions) {
+                    addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                }
+                if (DEVICE_NETWORK_NOT_METERED in restrictions) {
+                    addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                }
+            }
+                .build()
+            return Constraints.Builder()
+                // 'networkRequest' only applies to Android 9+, otherwise 'networkType' is used
+                .setRequiredNetworkRequest(networkRequest, networkType)
+                .setRequiresCharging(DEVICE_CHARGING in restrictions)
+                .setRequiresBatteryNotLow(true)
+                .build()
+        }
+
+        /**
+         * Completes the chapters of what sync brought, under the restrictions of automatic updates as the user didn't
+         * ask for it.
+         */
+        fun fetchUnfetched(context: Context) {
+            val request = OneTimeWorkRequestBuilder<LibraryUpdateWorker>()
+                .addTag(TAG)
+                .addTag(WORK_NAME_UNFETCHED)
+                .setConstraints(getConstraints(context.appGraph.libraryPreferences))
+                .build()
+            context.workManager.enqueueUniqueWork(WORK_NAME_UNFETCHED, ExistingWorkPolicy.KEEP, request)
         }
 
         suspend fun startNow(

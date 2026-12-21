@@ -605,6 +605,24 @@ WHERE entity = 'EXTENSION_STORE'
 AND NOT EXISTS (SELECT 1 FROM extension_store WHERE index_url = sync_key)
 ORDER BY sync_key;
 
+-- The manga other devices added that were never fetched from their source here, or :mangaId alone when it is one.
+-- Sync gives no fetch date to the chapters it creates
+getUnfetchedManga:
+SELECT M.id, M.source_id
+FROM manga M
+JOIN sync_manga S
+ON S.manga_id = M.id
+WHERE M.user_favorite_at IS NOT NULL
+AND S.favorite_by != 0
+AND (:mangaId IS NULL OR M.id = :mangaId)
+AND NOT EXISTS (SELECT 1 FROM chapter C WHERE C.manga_id = M.id AND C.state_date_fetch != 0);
+
+setFetchDateOfSyncedChapters:
+UPDATE chapter
+SET state_date_fetch = :fetchedAt
+WHERE manga_id = :mangaId
+AND state_date_fetch = 0;
+
 -- Leaves it pending when it is
 setRecord:
 INSERT INTO sync_record(entity, sync_key, payload)

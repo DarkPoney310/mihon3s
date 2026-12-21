@@ -47,6 +47,8 @@ class SyncChaptersWithSource(
      * @param rawSourceChapters the chapters from the source.
      * @param manga the manga the chapters belong to.
      * @param source the source the manga belongs to.
+     * @param backCatalogueDate when the chapters to add were out already for the user, the fetch date to give them.
+     * They aren't told as new then.
      * @return Newly added chapters
      */
     suspend fun await(
@@ -55,6 +57,7 @@ class SyncChaptersWithSource(
         source: Source,
         manualFetch: Boolean = false,
         fetchWindow: ClosedRange<Instant>? = null,
+        backCatalogueDate: Instant? = null,
     ): List<Chapter> {
         if (rawSourceChapters.isEmpty() && !source.isLocal()) {
             throw NoChaptersException()
@@ -211,7 +214,8 @@ class SyncChaptersWithSource(
         // Sources MUST return the chapters from most to less recent, which is common.
         var itemCount = newChapters.size
         val toAdd = newChapters.map { toAddItem ->
-            var chapter = toAddItem.copy(dateFetch = nowInstant + (itemCount--).milliseconds)
+            val dateFetch = backCatalogueDate ?: (nowInstant + (itemCount--).milliseconds)
+            var chapter = toAddItem.copy(dateFetch = dateFetch)
 
             if (chapter.chapterNumber in readChapterNumbers && markDuplicateAsRead) {
                 changedOrDuplicateReadUrls.add(chapter.url)
@@ -246,6 +250,7 @@ class SyncChaptersWithSource(
 
         // A first fetch lists the back catalogue, and chapters coming back under a deleted number were out already
         val foundRelease = dbChapters.isNotEmpty() &&
+            backCatalogueDate == null &&
             toAdd.any { chapter ->
                 !chapter.isExcluded() &&
                     !(chapter.isRecognizedNumber && chapter.chapterNumber in deletedChapterNumbers)
@@ -254,6 +259,8 @@ class SyncChaptersWithSource(
         // Set this manga as updated since chapters were changed
         // Note that last_update actually represents last time the chapter list changed at all
         updateManga.awaitUpdateFetchIntervalAndLastUpdate(manga, timeZone, now, fetchWindow, foundRelease)
+
+        if (backCatalogueDate != null) return emptyList()
 
         return added.filterNot { it.url in changedOrDuplicateReadUrls || it.isExcluded() }
     }
