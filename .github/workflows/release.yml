@@ -50,8 +50,7 @@ jobs:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
 
       - name: Build
-        # The fork has no Firebase project of its own
-        run: ./gradlew assembleRelease -Pdist=github -Pinclude-telemetry=false
+        run: ./gradlew assembleRelease -Pdist=github
         env:
           storeFile: ${{ runner.temp }}/mihon3s.keystore
           storePassword: ${{ secrets.KEY_STORE_PASSWORD }}

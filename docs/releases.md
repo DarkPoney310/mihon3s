@@ -39,6 +39,13 @@ and its passwords somewhere safe: without them, no update can reach the devices 
 
 Never commit the keystore or its passwords.
 
+## Crash reports
+
+Releases send their crashes to the Firebase project of `app/google-services.json`, under **Crashlytics** in the
+[Firebase console](https://console.firebase.google.com). Builds made on a computer and the `-foss` ones don't. The file
+isn't a secret: every APK holds what is in it. To use another project, add an Android app named `app.mihon3s` to it and
+replace the file.
+
 ## Each release
 
 1. Raise `versionName` in `app/build.gradle.kts`, such as `1.0.0` to `1.0.1`. The app only offers a release whose

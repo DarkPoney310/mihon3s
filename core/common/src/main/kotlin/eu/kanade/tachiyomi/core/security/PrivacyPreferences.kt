@@ -12,6 +12,4 @@ class PrivacyPreferences(
     preferenceStore: PreferenceStore,
 ) {
     val crashlytics: Preference<Boolean> = preferenceStore.getBoolean("crashlytics", true)
-
-    val analytics: Preference<Boolean> = preferenceStore.getBoolean("analytics", true)
 }

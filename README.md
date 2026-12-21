@@ -38,6 +38,7 @@ project wants to go.
 
 Get the app from the **[latest release](https://github.com/DarkPoney310/mihon3s/releases/latest)**. If you don't know
 which file to take, pick the one named `mihon3s-v…apk`, without anything between the name and the version.
+The one that ends with `-foss.apk` has nothing from Google in it, and doesn't send crash reports.
 
 - Requires Android 8.0 or higher.
 - Installs next to Mihon, and doesn't touch it.
@@ -62,7 +63,7 @@ Coming from Mihon or another fork? Make a backup there and restore it in mihon3s
 - **Grouped updates**: the chapters a manga got on the same day share one row, which shows the next one to read.
 - **A restore you can follow**: how far it is, what went wrong, and a button to hide it and keep reading.
 - **A three-eyed yokai** on the icon, the launch screen and the empty screens.
-- **No tracking**: no analytics, no ads, no crash reports. See the [privacy page](docs/privacy.md).
+- **No tracking**: no analytics and no ads. Crash reports can be turned off. See the [privacy page](docs/privacy.md).
 
 ### Next to Mihon
 
