@@ -46,4 +46,6 @@ val RELEASE_TAG: String by lazy {
     }
 }
 
-val RELEASE_URL = "https://github.com/$GITHUB_REPO/releases/tag/$RELEASE_TAG"
+const val REPOSITORY_URL = "https://github.com/$GITHUB_REPO"
+
+val RELEASE_URL = "$REPOSITORY_URL/releases/tag/$RELEASE_TAG"

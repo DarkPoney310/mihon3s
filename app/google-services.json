@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1013966861129",
+    "project_id": "mihon3s",
+    "storage_bucket": "mihon3s.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1013966861129:android:3e78bdc14efddbd0b62098",
+        "android_client_info": {
+          "package_name": "app.mihon3s"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCk1AK3iCqtzssHM6M5_r4GuSoe9bo267k"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

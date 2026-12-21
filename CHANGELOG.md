@@ -11,6 +11,10 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - `Other` - for technical stuff.
 
 ## [Unreleased]
+
+## [v1.0.0] - 2026-12-21
+The first release of mihon3s, made from Mihon as it was in development after its v0.21.3.
+
 ### Added
 - Add sync between your devices through your own free Supabase project (Settings → Sync), for the library, categories, reading progress, history, tracker links and settings
   - List the extensions and extension stores of your other devices that are missing, to install them in a tap
@@ -52,6 +56,9 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 ### Changed
 - Rename the app to mihon3s with its own icon, so it can be installed next to Mihon
 - Give the app a three-eyed yokai as its icon, on its launch screen and on empty screens
+- Point the About page to mihon3s and its own privacy policy, and stop asking for donations to Mihon
+- Send crash logs to mihon3s instead of Mihon, which can be turned off (Settings → Security and privacy)
+- Open a help page of mihon3s from More → Help, with a guide to sync, and ask for crash logs on GitHub instead of on Mihon's Discord
 - Use a new decoder for images Android can't decode itself, like AVIF, JPEG XL and HEIF, and support JPEG 2000 images ([@wwww-wwww](https://github.com/wwww-wwww)) ([#3786](https://github.com/mihonapp/mihon/pull/3786))
 - Keep online chapters cached for a day instead of up to a size limit ([@AntsyLich](https://github.com/AntsyLich))
 - Apply the reader's grayscale and inverted colors to pages only, not to transition, loading and error pages ([@AntsyLich](https://github.com/AntsyLich))
@@ -67,6 +74,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - Scroll smoothly with the volume and arrow keys in long strip, and keep scrolling while one is held ([@AntsyLich](https://github.com/AntsyLich))
 
 ### Removed
+- Remove analytics
 - Remove "Custom hardware bitmap threshold" and "Custom display profile" advanced settings ([@wwww-wwww](https://github.com/wwww-wwww)) ([#3786](https://github.com/mihonapp/mihon/pull/3786))
 - Drop support for extensions built for extension library 1.4 ([@AntsyLich](https://github.com/AntsyLich))
 - Remove the "Refresh library covers" advanced setting, since a library update with "Automatically refresh metadata" turned on does the same ([@AntsyLich](https://github.com/AntsyLich))
@@ -910,7 +918,8 @@ Same as v0.19.6
 - Branding to Mihon ([@AntsyLich](https://github.com/AntsyLich))
 - Minimum supported Android version to 8 ([@AntsyLich](https://github.com/AntsyLich)) ([`dfb3091`](https://github.com/mihonapp/mihon/commit/dfb3091e380dda3e9bfb64bf5c9a685cf3a03d0e))
 
-[unreleased]: https://github.com/mihonapp/mihon/compare/v0.21.3...main
+[unreleased]: https://github.com/DarkPoney310/mihon3s/compare/v1.0.0...main
+[v1.0.0]: https://github.com/DarkPoney310/mihon3s/releases/tag/v1.0.0
 [v0.21.3]: https://github.com/mihonapp/mihon/compare/v0.21.2...v0.21.3
 [v0.21.2]: https://github.com/mihonapp/mihon/compare/v0.21.1...v0.21.2
 [v0.21.1]: https://github.com/mihonapp/mihon/compare/v0.21.0...v0.21.1
