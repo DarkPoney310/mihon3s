@@ -617,6 +617,28 @@ AND S.favorite_by != 0
 AND (:mangaId IS NULL OR M.id = :mangaId)
 AND NOT EXISTS (SELECT 1 FROM chapter C WHERE C.manga_id = M.id AND C.state_date_fetch != 0);
 
+-- Gives a chapter that takes over from one of :removedIds, known by its number, the stamps of the state it took
+carryChapterStamps:
+INSERT INTO sync_chapter(chapter_id, read_at, read_by, bookmark_at, bookmark_by)
+SELECT C.id, S.read_at, S.read_by, S.bookmark_at, S.bookmark_by
+FROM chapter C
+JOIN chapter old
+ON old.manga_id = C.manga_id
+AND old.remote_number = C.remote_number
+AND old.user_read = C.user_read
+AND old.user_bookmark = C.user_bookmark
+JOIN sync_chapter S
+ON S.chapter_id = old.id
+WHERE C.id = :chapterId
+AND old.id IN :removedIds
+ORDER BY S.read_at DESC
+LIMIT 1
+ON CONFLICT(chapter_id) DO UPDATE SET
+    read_at = excluded.read_at,
+    read_by = excluded.read_by,
+    bookmark_at = excluded.bookmark_at,
+    bookmark_by = excluded.bookmark_by;
+
 setFetchDateOfSyncedChapters:
 UPDATE chapter
 SET state_date_fetch = :fetchedAt

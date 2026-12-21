@@ -45,9 +45,6 @@ class ChapterRepositoryImpl(
         updated: List<ChapterRemoteUpdate>,
     ): List<Chapter> {
         return database.transactionWithResult {
-            if (removedIds.isNotEmpty()) {
-                database.chapterQueries.removeChaptersWithIds(removedIds)
-            }
             val existing = added.map { it.mangaId }
                 .distinct()
                 .flatMap { mangaId ->
@@ -85,7 +82,14 @@ class ChapterRepositoryImpl(
                     remoteMemo = chapter.memo,
                 )
                     .awaitAsOne()
+                if (removedIds.isNotEmpty()) {
+                    // The user did it back then, and may have changed their mind on another device since
+                    database.syncQueries.carryChapterStamps(chapterId = chapterId, removedIds = removedIds)
+                }
                 chapter.copy(id = chapterId)
+            }
+            if (removedIds.isNotEmpty()) {
+                database.chapterQueries.removeChaptersWithIds(removedIds)
             }
             updated.forEach { chapterUpdate ->
                 database.chapterQueries.updateRemote(

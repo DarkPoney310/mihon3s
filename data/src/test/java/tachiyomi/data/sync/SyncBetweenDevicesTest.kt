@@ -24,6 +24,8 @@ import mihon.sync.model.VersionedRecord
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import tachiyomi.data.DatabaseBindings
+import tachiyomi.data.category.CategoryRepositoryImpl
+import tachiyomi.data.chapter.ChapterRepositoryImpl
 
 /** Runs whole syncs between the databases of two devices. */
 class SyncBetweenDevicesTest {
@@ -250,17 +252,77 @@ class SyncBetweenDevicesTest {
         b.extensions.getOtherDevicesAsFlow().first() shouldContainExactly listOf(state("A", 1))
     }
 
+    @Test
+    fun `moving a category keeps the name another device gave to one that stayed in place`() = runTest {
+        a.database.execute(
+            "INSERT INTO category(id, name, `order`, flags) VALUES (1, 'A', 0, 0), (2, 'B', 1, 0), (3, 'C', 2, 0)",
+        )
+        a.sync()
+        b.sync()
+
+        a.database.execute("UPDATE category SET name = 'Renamed' WHERE name = 'A'")
+        b.waitALittle()
+        val ids = listOf("A", "C", "B").map { b.database.long("SELECT id FROM category WHERE name = '$it'")!! }
+        b.categoryRepository.updateAllOrders(ids)
+        b.sync()
+        a.sync()
+        b.sync()
+
+        listOf(a, b).forEach { device ->
+            device.database.rows(
+                "SELECT name FROM category WHERE id > 0 ORDER BY `order`",
+            ).flatten() shouldContainExactly
+                listOf("Renamed", "C", "B")
+        }
+    }
+
+    @Test
+    fun `a source changing the address of its chapters doesn't undo what another device did since`() = runTest {
+        a.database.insertManga(1, favoriteAt = 5)
+        listOf(10L, 11L).forEach { a.database.insertChapter(it, mangaId = 1, read = true) }
+        a.database.execute("UPDATE chapter SET remote_number = id")
+        a.sync()
+        b.sync()
+
+        a.database.execute("UPDATE chapter SET user_read = 0 WHERE remote_number = '10'")
+        b.waitALittle()
+        listOf(b, a).forEach { it.changeChapterAddresses() }
+        b.sync()
+        a.sync()
+        b.sync()
+
+        listOf(a, b).forEach {
+            it.readChapters().filter { url -> "/new" in url!! } shouldContainExactly
+                listOf("/new/11")
+        }
+    }
+
     private inner class Device {
         val database = TestDatabase.create()
         val deviceState = FakeDeviceState()
         private val databaseBinding = DatabaseBindings.providesDatabase(database.driver)
         val store = SyncLocalStoreImpl(databaseBinding, deviceState)
         val extensions = SyncExtensionRepositoryImpl(databaseBinding)
+        val categoryRepository = CategoryRepositoryImpl(databaseBinding)
+        private val chapterRepository = ChapterRepositoryImpl(databaseBinding)
         private val cursor = InMemoryCursor()
 
         @IgnorableReturnValue
         suspend fun sync(mode: SyncMode = SyncMode.Normal, historySince: Long = 0): SyncOutcome =
             SyncEngine(store, service, cursor, historySince).sync(mode)
+
+        /** For what this device does next to be later than what the other one just did. */
+        fun waitALittle() = database.execute("UPDATE sync_state SET clock = clock + 60000")
+
+        /** Refreshes the only manga as the app does, which carries over what was read by chapter number. */
+        suspend fun changeChapterAddresses() {
+            val chapters = chapterRepository.getChapterByMangaId(database.long("SELECT id FROM manga")!!)
+            val _ = chapterRepository.updateFromRemote(
+                removedIds = chapters.map { it.id },
+                added = chapters.map { it.copy(id = -1, url = it.url.replace("/chapter/", "/new/")) },
+                updated = emptyList(),
+            )
+        }
 
         fun historyTimes() = database.rows("SELECT read_at FROM history ORDER BY read_at").flatten()
 

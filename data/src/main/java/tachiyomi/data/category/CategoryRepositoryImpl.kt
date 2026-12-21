@@ -84,11 +84,14 @@ class CategoryRepositoryImpl(
     override suspend fun updateAllOrders(orderedIds: List<Long>) {
         database.transaction {
             val current = database.categoryQueries.getUserCategoryIds().awaitAsList()
+            val currentOrders = getAll().associate { it.id to it.order }
             val ids = orderedIds.filter { it in current } + current.filterNot { it in orderedIds }
-            ids.forEachIndexed { index, categoryId ->
+            // Those that stay in place are left alone, as sync takes each change for a new choice of the user
+            val moved = ids.withIndex().filter { (index, categoryId) -> currentOrders[categoryId] != index.toLong() }
+            moved.forEach { (index, categoryId) ->
                 database.categoryQueries.updateOrder(order = -index - 2L, id = categoryId)
             }
-            ids.forEachIndexed { index, categoryId ->
+            moved.forEach { (index, categoryId) ->
                 database.categoryQueries.updateOrder(order = index.toLong(), id = categoryId)
             }
         }
