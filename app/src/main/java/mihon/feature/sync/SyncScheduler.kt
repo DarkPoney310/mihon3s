@@ -9,13 +9,16 @@ import eu.kanade.tachiyomi.util.system.networkAvailableAsFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
 import mihon.domain.sync.interactor.GetUnfetchedManga
@@ -36,6 +39,7 @@ class SyncScheduler(
     private val getUnfetchedManga: GetUnfetchedManga,
 ) {
     private val isForeground = MutableStateFlow(false)
+    private val isReaderOpen = MutableStateFlow(false)
 
     // What is requested while a sync runs ends up in a single one after it
     private val requests = Channel<Unit>(Channel.CONFLATED)
@@ -62,11 +66,22 @@ class SyncScheduler(
         isForeground.value = false
     }
 
+    fun onReaderOpened() {
+        isReaderOpen.value = true
+    }
+
+    fun onReaderClosed() {
+        isReaderOpen.value = false
+    }
+
     private suspend fun follow(account: SyncAccount) = coroutineScope {
         launch {
-            store.localChanges()
-                .debounce(LOCAL_CHANGE_DELAY)
-                .collect { requests.send(Unit) }
+            store.localChanges().collectLatest {
+                delay(LOCAL_CHANGE_DELAY)
+                // The progress is saved page after page, and each time the whole manga would be sent
+                withTimeoutOrNull(READER_CHANGE_DELAY - LOCAL_CHANGE_DELAY) { isReaderOpen.first { !it } }
+                requests.send(Unit)
+            }
         }
         launch {
             getUnfetchedManga.subscribe()
@@ -95,6 +110,7 @@ class SyncScheduler(
 
     private companion object {
         val LOCAL_CHANGE_DELAY = 5.seconds
+        val READER_CHANGE_DELAY = 60.seconds
         val UNFETCHED_DELAY = 10.seconds
     }
 }

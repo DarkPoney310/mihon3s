@@ -88,6 +88,35 @@ class SyncSchedulerTest {
     }
 
     @Test
+    fun `turning pages waits for the reader to close`() = scheduling { scheduler ->
+        scheduler.onReaderOpened()
+        repeat(20) {
+            localChanges.emit(Unit)
+            advanceTimeBy(20.seconds)
+        }
+        syncs shouldBe 0
+
+        scheduler.onReaderClosed()
+        runCurrent()
+        syncs shouldBe 1
+
+        // Nothing is left to send
+        advanceTimeBy(120.seconds)
+        syncs shouldBe 1
+    }
+
+    @Test
+    fun `a page left open for a minute is synced`() = scheduling { scheduler ->
+        scheduler.onReaderOpened()
+        localChanges.emit(Unit)
+
+        advanceTimeBy(59.seconds)
+        syncs shouldBe 0
+        advanceTimeBy(2.seconds)
+        syncs shouldBe 1
+    }
+
+    @Test
     fun `disabled service never syncs`() = scheduling { scheduler ->
         account.value = null
         runCurrent()
