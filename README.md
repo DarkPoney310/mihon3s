@@ -1,68 +1,146 @@
 <div align="center">
 
-<a href="https://mihon.app">
-    <img src="./.github/assets/logo.png" alt="Mihon logo" title="Mihon logo" width="80"/>
-</a>
+<img src="./.github/assets/logo.png" alt="mihon3s logo" title="mihon3s logo" width="112"/>
 
-# Mihon [App](#)
+# mihon3s
 
-### Full-featured reader
-Discover and read manga, webtoons, comics, and more – easier than ever on your Android device.
+### Your manga, the same on all your devices
 
-[![Discord server](https://img.shields.io/discord/1195734228319617024.svg?label=&labelColor=6A7EC2&color=7389D8&logo=discord&logoColor=FFFFFF)](https://discord.gg/mihon)
-[![GitHub downloads](https://img.shields.io/github/downloads/mihonapp/mihon/total?label=downloads&labelColor=27303D&color=0D1117&logo=github&logoColor=FFFFFF&style=flat)](https://mihon.app/download)
+A fork of [Mihon](https://github.com/mihonapp/mihon), the open source manga reader for Android, with true multi-device
+sync and **no server of ours in between**.
 
-[![CI](https://img.shields.io/github/actions/workflow/status/mihonapp/mihon/build.yml?labelColor=27303D)](https://github.com/mihonapp/mihon/actions/workflows/build_push.yml)
-[![License: Apache-2.0](https://img.shields.io/github/license/mihonapp/mihon?labelColor=27303D&color=0877d2)](/LICENSE)
-[![Translation status](https://img.shields.io/weblate/progress/mihon?labelColor=27303D&color=946300)](https://hosted.weblate.org/engage/mihon/)
+[![Release](https://img.shields.io/github/v/release/DarkPoney310/mihon3s?label=Release&labelColor=10223A&color=4FB3E8)](https://github.com/DarkPoney310/mihon3s/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/DarkPoney310/mihon3s/total?label=Downloads&labelColor=10223A&color=4FB3E8)](https://github.com/DarkPoney310/mihon3s/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/DarkPoney310/mihon3s/build.yml?branch=main&label=CI&labelColor=10223A)](https://github.com/DarkPoney310/mihon3s/actions/workflows/build.yml)
+[![License: Apache-2.0](https://img.shields.io/github/license/DarkPoney310/mihon3s?label=License&labelColor=10223A&color=4FB3E8)](/LICENSE)
 
-## Download
+**[Download](#download)** · **[What it adds](#what-mihon3s-adds)** · **[Set up sync](#set-up-sync)** · **[FAQ](#faq)** ·
+**[Changelog](CHANGELOG.md)**
 
-[![Mihon Stable](https://img.shields.io/github/release/mihonapp/mihon.svg?maxAge=3600&label=Stable&labelColor=06599d&color=043b69)](https://mihon.app/download)
-[![Mihon Beta](https://img.shields.io/github/v/release/mihonapp/mihon-preview.svg?maxAge=3600&label=Beta&labelColor=2c2c47&color=1c1c39)](https://mihon.app/download)
+<br/>
 
-*Requires Android 8.0 or higher.*
-
-## Features
-
-<div align="left">
-
-* Local reading of content.
-* A configurable reader with multiple viewers, reading directions and other settings.
-* Tracker support: [MangaBaka](https://mangabaka.org), [MyAnimeList](https://myanimelist.net/), [AniList](https://anilist.co/), [Kitsu](https://kitsu.app/), [MangaUpdates](https://mangaupdates.com), [Shikimori](https://shikimori.one), [Bangumi](https://bgm.tv/), and [Hikka](https://hikka.io/) support.
-* Categories to organize your library.
-* Light and dark themes.
-* Schedule updating your library for new chapters.
-* Create backups locally to read offline or to your desired cloud service.
-* Plus much more...
+<img src="./.github/assets/screenshots/library.png" alt="The library" width="24%"/>
+<img src="./.github/assets/screenshots/updates.png" alt="Updates, grouped by manga" width="24%"/>
+<img src="./.github/assets/screenshots/sync.png" alt="The sync settings" width="24%"/>
+<img src="./.github/assets/screenshots/welcome.png" alt="Sync offered on first launch" width="24%"/>
 
 </div>
 
+## Why mihon3s?
+
+Read ten chapters on your phone, pick up your tablet, and be at the right page. Mihon doesn't do that: it can back up a
+library, not keep two of them alike. mihon3s does, and your reading list still doesn't belong to anyone but you.
+
+The three S are the yokai's three eyes: **sync, share, social**. The first one is open. The other two are where the
+project wants to go.
+
+## Download
+
+Get the app from the **[latest release](https://github.com/DarkPoney310/mihon3s/releases/latest)**. If you don't know
+which file to take, pick the one named `mihon3s-v…apk`, without anything between the name and the version.
+
+- Requires Android 8.0 or higher.
+- Installs next to Mihon, and doesn't touch it.
+- Tells you when there is an update.
+
+Coming from Mihon or another fork? Make a backup there and restore it in mihon3s.
+
+## What mihon3s adds
+
+### Sync between your devices
+
+| | |
+| --- | --- |
+| **What is synced** | Library, categories, read chapters and pages, bookmarks, history, tracker links, settings |
+| **Where it goes** | A free [Supabase](https://supabase.com) project of your own, or a server you host |
+| **When** | Live between open devices, in the background, and as soon as you are online again |
+| **If two devices disagree** | Each change is merged on its own, and the latest wins. A device that was away doesn't undo the others |
+| **On a new device** | It lists the extensions and extension stores of the others, to add them in a tap, then completes the chapters |
+
+### And also
+
+- **Grouped updates**: the chapters a manga got on the same day share one row, which shows the next one to read.
+- **A restore you can follow**: how far it is, what went wrong, and a button to hide it and keep reading.
+- **A three-eyed yokai** on the icon, the launch screen and the empty screens.
+- **No tracking**: no analytics, no ads, no crash reports. See the [privacy page](docs/privacy.md).
+
+### Next to Mihon
+
+| | Mihon | mihon3s |
+| --- | :---: | :---: |
+| Reader, extensions, trackers, downloads, backups | ✅ | ✅ |
+| Same library on several devices | — | ✅ |
+| Updates grouped by manga | — | ✅ |
+| Progress window for restores | — | ✅ |
+| Made by a large team, for years | ✅ | — |
+
+mihon3s follows Mihon and takes in its changes. If you only read on one device, Mihon is all you need.
+
+## Set up sync
+
+It takes about ten minutes, once:
+
+1. Create a free project on [Supabase](https://supabase.com) and run [one script](docs/sync/supabase.sql) in it.
+2. In the app, open **Settings → Sync → Set up sync** and create your account.
+3. On your other devices, log in with the same project, email address and password.
+
+The **[step-by-step guide](docs/sync/supabase-cloud.md)** goes through all of it. To run everything yourself, there is one
+for [your own server](docs/sync/supabase-self-hosted.md) too.
+
+## FAQ
+
+<details>
+<summary><b>Do you see what I read?</b></summary>
+
+No. The app talks to your Supabase project directly, and this project has no server. Whoever manages the Supabase project
+can read what is in it, so use one of your own or of someone you trust.
+</details>
+
+<details>
+<summary><b>Is it really free?</b></summary>
+
+Yes. The free plan of Supabase has 500 MB, and a library of about 950 manga with 66,000 read chapters took 16 MB. A free
+project is paused when it isn't used for about a week: the app tells you, and sends your changes once you resume it.
+</details>
+
+<details>
+<summary><b>Do I have to use sync?</b></summary>
+
+No. Without it, mihon3s works like Mihon.
+</details>
+
+<details>
+<summary><b>Are downloaded chapters and extensions synced?</b></summary>
+
+No. Downloads stay on each device. Extensions have to be installed on each one, but the app lists those that are missing.
+</details>
+
+<details>
+<summary><b>Can I use the extensions and guides of Mihon?</b></summary>
+
+Yes to both. The [guides of Mihon](https://mihon.app/docs/guides/getting-started) apply to everything mihon3s has in
+common with it. mihon3s doesn't make or fix any extension.
+</details>
+
 ## Contributing
 
-[Code of conduct](./CODE_OF_CONDUCT.md) · [Contributing guide](./CONTRIBUTING.md)
+[Contributing guide](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md) ·
+[Publishing a release](docs/releases.md)
 
-Pull requests are welcome. For major changes, please open an issue first to discuss what you would like to change.
-
-Before reporting a new issue, take a look at the [FAQ](https://mihon.app/docs/faq/general), the [changelog](https://mihon.app/changelogs/) and the already opened [issues](https://github.com/mihonapp/mihon/issues); if you got any questions, join our [Discord server](https://discord.gg/mihon).
-
-
-### Repositories
-
-[![mihonapp/website - GitHub](https://github-stats-extended.vercel.app/api/pin/?username=mihonapp&repo=website&bg_color=161B22&text_color=c9d1d9&title_color=0877d2&icon_color=0877d2&border_radius=8&hide_border=true&description_lines_count=2)](https://github.com/mihonapp/website/)
-[![mihonapp/bitmap.kt - GitHub](https://github-stats-extended.vercel.app/api/pin/?username=mihonapp&repo=bitmap.kt&bg_color=161B22&text_color=c9d1d9&title_color=0877d2&icon_color=0877d2&border_radius=8&hide_border=true&description_lines_count=2)](https://github.com/mihonapp/bitmap.kt/)
+mihon3s isn't affiliated with Mihon. Please don't ask its team for help with this app.
 
 ### Credits
 
-Thank you to all the people who have contributed!
+mihon3s stands on the work of everyone who made [Mihon](https://github.com/mihonapp/mihon/graphs/contributors), and
+Tachiyomi before it. Grouped updates are inspired by [TachiyomiJ2K](https://github.com/Jays2Kings/tachiyomiJ2K). Thank
+you!
 
-<a href="https://github.com/mihonapp/mihon/graphs/contributors">
-    <img src="https://contrib.rocks/image?repo=mihonapp/mihon" alt="Mihon app contributors" title="Mihon app contributors" width="800"/>
-</a>
+The series in the screenshots are made up.
 
 ### Disclaimer
 
-The developer(s) of this application does not have any affiliation with the content providers available, and this application hosts zero content.
+The developer(s) of this application does not have any affiliation with the content providers available, and this
+application hosts zero content.
 
 ### License
 
@@ -82,5 +160,3 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 </pre>
-
-</div>
