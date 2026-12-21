@@ -157,7 +157,9 @@ jobs:
 
             > [!TIP]
             >
-            > ### If you are unsure which version to download then go with `mihon3s-${{ needs.get_tag.outputs.tag }}.apk`
+            > ### If you are unsure which version to download then go with `mihon3s-arm64-v8a-${{ needs.get_tag.outputs.tag }}.apk`
+            >
+            > If Android refuses to install it, take `mihon3s-${{ needs.get_tag.outputs.tag }}.apk`, which is bigger but works on every device.
           files: |
             mihon3s-${{ needs.get_tag.outputs.tag }}.apk
             mihon3s-${{ needs.get_tag.outputs.tag }}-foss.apk
