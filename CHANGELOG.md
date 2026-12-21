@@ -12,6 +12,10 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [v1.0.1] - 2026-12-21
+### Improved
+- Make the app about half as big to download
+
 ## [v1.0.0] - 2026-12-21
 The first release of mihon3s, made from Mihon as it was in development after its v0.21.3.
 
@@ -918,7 +922,8 @@ Same as v0.19.6
 - Branding to Mihon ([@AntsyLich](https://github.com/AntsyLich))
 - Minimum supported Android version to 8 ([@AntsyLich](https://github.com/AntsyLich)) ([`dfb3091`](https://github.com/mihonapp/mihon/commit/dfb3091e380dda3e9bfb64bf5c9a685cf3a03d0e))
 
-[unreleased]: https://github.com/DarkPoney310/mihon3s/compare/v1.0.0...main
+[unreleased]: https://github.com/DarkPoney310/mihon3s/compare/v1.0.1...main
+[v1.0.1]: https://github.com/DarkPoney310/mihon3s/compare/v1.0.0...v1.0.1
 [v1.0.0]: https://github.com/DarkPoney310/mihon3s/releases/tag/v1.0.0
 [v0.21.3]: https://github.com/mihonapp/mihon/compare/v0.21.2...v0.21.3
 [v0.21.2]: https://github.com/mihonapp/mihon/compare/v0.21.1...v0.21.2

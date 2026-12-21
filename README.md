@@ -36,8 +36,10 @@ project wants to go.
 
 ## Download
 
-Get the app from the **[latest release](https://github.com/DarkPoney310/mihon3s/releases/latest)**. If you don't know
-which file to take, pick the one named `mihon3s-v…apk`, without anything between the name and the version.
+Get the app from the **[latest release](https://github.com/DarkPoney310/mihon3s/releases/latest)**. Take the one
+named `mihon3s-arm64-v8a-v…apk`, which suits almost every recent phone and tablet. If Android refuses to install it, take
+`mihon3s-v…apk`: it is bigger, as it works on every device.
+
 The one that ends with `-foss.apk` has nothing from Google in it, and doesn't send crash reports.
 
 - Requires Android 8.0 or higher.
