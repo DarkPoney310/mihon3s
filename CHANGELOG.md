@@ -57,6 +57,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - Use Material3 ModalBottomSheet instead of a vendored one for phones in AdaptiveSheet ([@AntsyLich](https://github.com/AntsyLich))
 
 ### Improved
+- Find already downloaded chapters about four times faster when the downloads folder is first read, after choosing a folder or restoring a backup, and almost at once after that
 - Download the page being read first in online chapters ([@wwww-wwww](https://github.com/wwww-wwww), [@AntsyLich](https://github.com/AntsyLich))
 - Load ahead only in the chapter being read so it loads sooner, and download an adjacent chapter's pages only near it ([@AntsyLich](https://github.com/AntsyLich))
 - Scroll smoothly with the mouse wheel in long strip, instead of jumping with each notch ([@AntsyLich](https://github.com/AntsyLich))
@@ -68,6 +69,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - Remove the "Refresh library covers" advanced setting, since a library update with "Automatically refresh metadata" turned on does the same ([@AntsyLich](https://github.com/AntsyLich))
 
 ### Fixed
+- Fix downloaded chapters not showing until an hour later, or until the download index was cleared by hand, when their extension was installed after restoring a backup or choosing the downloads folder
 - Fix extension settings showing duplicate entries after the app is restored from the background ([@AntsyLich](https://github.com/AntsyLich))
 - Fix online pages sometimes never loading after jumping away and back while they downloaded ([@wwww-wwww](https://github.com/wwww-wwww), [@AntsyLich](https://github.com/AntsyLich))
 - Fix online chapters downloading from their first page instead of the page they open on ([@wwww-wwww](https://github.com/wwww-wwww), [@AntsyLich](https://github.com/AntsyLich))
