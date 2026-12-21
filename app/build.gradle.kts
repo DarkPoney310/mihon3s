@@ -38,7 +38,8 @@ android {
         applicationId = "app.mihon3s"
 
         versionCode = 39
-        versionName = "0.21.3"
+        // The fork's own numbering, as its releases are what the updater compares this with
+        versionName = "1.0.0"
 
         buildConfigField("boolean", "TELEMETRY_INCLUDED", "${Config.includeTelemetry}")
         buildConfigField("boolean", "UPDATER_ENABLED", "${Config.enableUpdater}")
