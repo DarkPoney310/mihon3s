@@ -929,4 +929,6 @@
     <string name="sync_paused_text">Supabase a mis votre projet en pause, car il n\'a pas été utilisé depuis un moment. Réactivez-le depuis son tableau de bord, et vos modifications seront envoyées.</string>
     <string name="sync_read_only_title">Espace de synchronisation plein</string>
     <string name="sync_read_only_text">Votre projet n\'accepte plus de modifications. Elles sont gardées sur cet appareil et seront envoyées dès que vous aurez libéré de la place dans le projet.</string>
+    <string name="about_based_on">Basé sur Mihon</string>
+    <string name="about_based_on_summary">Le lecteur open source dont cette application est un fork. Merci à toutes les personnes qui y contribuent.</string>
 </resources>

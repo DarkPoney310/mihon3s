@@ -1,15 +1,17 @@
-Looking to report an issue/bug or make a feature request? Please refer to the [README file](https://github.com/mihonapp/mihon#issues-feature-requests-and-contributing).
+Looking to report an issue/bug or make a feature request? Please refer to the [README file](README.md).
 
 ---
 
-Thanks for your interest in contributing to Mihon!
+Thanks for your interest in contributing to mihon3s!
+
+What isn't specific to this fork is better proposed to [Mihon](https://github.com/mihonapp/mihon) itself, which it comes from.
 
 
 # Code contributions
 
 Pull requests are welcome!
 
-If you're interested in taking on [an open issue](https://github.com/mihonapp/mihon/issues), please comment on it so others are aware.
+If you're interested in taking on [an open issue](https://github.com/DarkPoney310/mihon3s/issues), please comment on it so others are aware.
 You do not need to ask for permission nor an assignment.
 
 ## Prerequisites
@@ -24,13 +26,9 @@ Before you start, please note that the ability to use following technologies is 
 - [Android Studio](https://developer.android.com/studio)
 - Emulator or phone with developer options enabled to test changes.
 
-## Getting help
-
-- Join [the Discord server](https://discord.gg/mihon) for online help and to ask questions while developing.
-
 # Translations
 
-Translations are done externally via Weblate. See [our website](https://mihon.app/docs/contribute#translation) for more details.
+Those of Mihon come from [its Weblate project](https://mihon.app/docs/contribute#translation). The texts this fork adds are translated here, in `i18n/src/commonMain/moko-resources/`.
 
 
 # Forks
