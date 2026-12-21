@@ -8,19 +8,25 @@ looks at the latest published release of this repository to offer updates, so a 
 Every release has to be signed with the same key, or Android refuses to install it over the previous one. Keep the key
 and its passwords somewhere safe: without them, no update can reach the devices that have the app.
 
-1. Create the key with the `keytool` that comes with Java or Android Studio:
+1. Create the key with the `keytool` that comes with Java or Android Studio. On Windows, in PowerShell:
+
+   ```powershell
+   & "$env:ProgramFiles\Android\Android Studio\jbr\bin\keytool.exe" -genkeypair -v -keystore "$HOME\mihon3s.keystore" -alias mihon3s -keyalg RSA -keysize 4096 -validity 36500 -dname "CN=mihon3s"
+   ```
+
+   On Linux or macOS:
 
    ```sh
-   keytool -genkeypair -v -keystore mihon3s.keystore -alias mihon3s -keyalg RSA -keysize 4096 -validity 36500
+   keytool -genkeypair -v -keystore ~/mihon3s.keystore -alias mihon3s -keyalg RSA -keysize 4096 -validity 36500 -dname "CN=mihon3s"
    ```
 
 2. Turn it into text. On Windows, in PowerShell:
 
    ```powershell
-   [Convert]::ToBase64String([IO.File]::ReadAllBytes("mihon3s.keystore")) | Set-Clipboard
+   [Convert]::ToBase64String([IO.File]::ReadAllBytes("$HOME\mihon3s.keystore")) | Set-Clipboard
    ```
 
-   On Linux or macOS: `base64 -w0 mihon3s.keystore`.
+   On Linux or macOS: `base64 < ~/mihon3s.keystore`.
 
 3. In the repository on GitHub, open **Settings → Secrets and variables → Actions** and add these repository secrets:
 
