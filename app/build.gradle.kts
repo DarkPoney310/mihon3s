@@ -39,7 +39,7 @@ android {
 
         versionCode = 39
         // The fork's own numbering, as its releases are what the updater compares this with
-        versionName = "1.0.0"
+        versionName = "1.0.1"
 
         buildConfigField("boolean", "TELEMETRY_INCLUDED", "${Config.includeTelemetry}")
         buildConfigField("boolean", "UPDATER_ENABLED", "${Config.enableUpdater}")
