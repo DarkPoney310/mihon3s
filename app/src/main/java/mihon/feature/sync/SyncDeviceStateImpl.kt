@@ -3,6 +3,7 @@ package mihon.feature.sync
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
+import android.provider.Settings
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.preference.PreferenceManager
@@ -61,10 +62,16 @@ class SyncDeviceStateImpl(
 
         val extensions = extensionManager.value.getLoadedExtensions() + extensionManager.value.getNotLoadedExtensions()
         return DeviceExtensionsState(
-            deviceName = Build.MODEL,
+            deviceName = deviceName(),
             extensions = extensions.associate {
                 it.pkgName to ExtensionSyncState(it.name, it.versionName, it.versionCode, it.store?.indexUrl)
             },
         )
     }
+
+    /** The name the user gave it in the settings of Android, as many models are only a code. */
+    private fun deviceName(): String =
+        Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)
+            ?.takeIf { it.isNotBlank() }
+            ?: Build.MODEL
 }
