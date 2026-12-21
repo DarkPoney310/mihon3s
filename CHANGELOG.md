@@ -11,6 +11,10 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - `Other` - for technical stuff.
 
 ## [Unreleased]
+
+## [v1.0.0] - 2026-12-21
+The first release of mihon3s, made from Mihon as it was in development after its v0.21.3.
+
 ### Added
 - Add sync between your devices through your own free Supabase project (Settings → Sync), for the library, categories, reading progress, history, tracker links and settings
   - List the extensions and extension stores of your other devices that are missing, to install them in a tap
@@ -914,7 +918,8 @@ Same as v0.19.6
 - Branding to Mihon ([@AntsyLich](https://github.com/AntsyLich))
 - Minimum supported Android version to 8 ([@AntsyLich](https://github.com/AntsyLich)) ([`dfb3091`](https://github.com/mihonapp/mihon/commit/dfb3091e380dda3e9bfb64bf5c9a685cf3a03d0e))
 
-[unreleased]: https://github.com/mihonapp/mihon/compare/v0.21.3...main
+[unreleased]: https://github.com/DarkPoney310/mihon3s/compare/v1.0.0...main
+[v1.0.0]: https://github.com/DarkPoney310/mihon3s/releases/tag/v1.0.0
 [v0.21.3]: https://github.com/mihonapp/mihon/compare/v0.21.2...v0.21.3
 [v0.21.2]: https://github.com/mihonapp/mihon/compare/v0.21.1...v0.21.2
 [v0.21.1]: https://github.com/mihonapp/mihon/compare/v0.21.0...v0.21.1
