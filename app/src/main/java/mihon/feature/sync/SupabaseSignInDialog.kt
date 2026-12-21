@@ -21,6 +21,7 @@ import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +34,7 @@ import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import eu.kanade.presentation.util.rememberNotificationRequest
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Close
 import mihon.icons.materialsymbols.roundedfilled.Visibility
@@ -41,6 +43,20 @@ import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.LabeledCheckbox
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
+
+/**
+ * Asks to allow notifications once the user has signed in, as sync only tells of a paused project or a full storage
+ * through them. Goes where the sign-in dialog is shown, which is gone by then.
+ */
+@Composable
+fun NotificationRequestAfterSignIn(account: SyncAccount?) {
+    val requestNotifications = rememberNotificationRequest()
+    var wasSignedOut by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(account) {
+        if (account != null && wasSignedOut) requestNotifications()
+        wasSignedOut = account == null
+    }
+}
 
 /** [account] is the one the user is signed in to, if any. */
 @Composable

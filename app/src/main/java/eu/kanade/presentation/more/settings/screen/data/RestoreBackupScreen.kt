@@ -1,12 +1,7 @@
 package eu.kanade.presentation.more.settings.screen.data
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -19,7 +14,6 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -37,6 +31,7 @@ import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
 import dev.zacsweers.metrox.viewmodel.assistedMetroViewModel
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.WarningBanner
+import eu.kanade.presentation.util.rememberNotificationRequest
 import eu.kanade.tachiyomi.data.backup.BackupFileValidator
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreWorker
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
@@ -63,14 +58,10 @@ fun RestoreBackupScreen(uri: String) {
         assistedMetroViewModel<RestoreBackupViewModel, RestoreBackupViewModel.Factory> { create(uri = uri) }
     val state by viewModel.state.collectAsState()
 
-    val context = LocalContext.current
-    val startRestore: () -> Unit = {
+    // Without notifications, Android hides how the restore goes and when it ends
+    val startRestore = rememberNotificationRequest {
         viewModel.startRestore()
         navigator.pop()
-    }
-    // Without it, Android hides how the restore goes and when it ends
-    val notificationRequester = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        startRestore()
     }
 
     Scaffold(
@@ -86,16 +77,7 @@ fun RestoreBackupScreen(uri: String) {
             contentPadding = contentPadding,
             actionLabel = stringResource(MR.strings.action_restore),
             actionEnabled = state.canRestore && state.options.canRestore(),
-            onClickAction = {
-                val mustAskForNotifications = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                    context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
-                    PackageManager.PERMISSION_GRANTED
-                if (mustAskForNotifications) {
-                    notificationRequester.launch(Manifest.permission.POST_NOTIFICATIONS)
-                } else {
-                    startRestore()
-                }
-            },
+            onClickAction = startRestore,
         ) {
             if (DeviceUtil.isMiui && DeviceUtil.isMiuiOptimizationDisabled()) {
                 item {

@@ -35,6 +35,7 @@ import mihon.core.navigation.LocalNavigator
 import mihon.core.navigation.MissingExtensionsRoute
 import mihon.domain.sync.interactor.SyncStatus
 import mihon.feature.sync.HistoryRetention
+import mihon.feature.sync.NotificationRequestAfterSignIn
 import mihon.feature.sync.SupabaseSignInDialog
 import mihon.feature.sync.SyncAccount
 import mihon.feature.sync.SyncSettingsViewModel
@@ -81,6 +82,7 @@ data object SettingsSyncScreen : SearchableSettings {
         }
         val state = currentState ?: return emptyList()
         Dialogs(state, viewModel)
+        NotificationRequestAfterSignIn(state.account)
 
         val account = state.account ?: return getSignedOutPreferences(state, viewModel)
         return listOf(

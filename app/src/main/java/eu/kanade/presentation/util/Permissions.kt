@@ -4,11 +4,14 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
@@ -38,6 +41,26 @@ fun rememberRequestPackageInstallsPermissionState(initialValue: Boolean = false)
     }
 
     return installGranted
+}
+
+/** Asks to allow notifications unless they are, then calls [onAnswered] whatever the answer. */
+@Composable
+fun rememberNotificationRequest(onAnswered: () -> Unit = {}): () -> Unit {
+    val context = LocalContext.current
+    val currentOnAnswered by rememberUpdatedState(onAnswered)
+    val requester = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        currentOnAnswered()
+    }
+    return {
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requester.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            currentOnAnswered()
+        }
+    }
 }
 
 fun Context.hasLegacyStoragePermission(): Boolean {

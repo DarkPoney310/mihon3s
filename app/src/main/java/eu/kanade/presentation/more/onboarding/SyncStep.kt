@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import eu.kanade.presentation.more.settings.screen.SettingsSyncScreen
+import mihon.feature.sync.NotificationRequestAfterSignIn
 import mihon.feature.sync.SupabaseSignInDialog
 import mihon.feature.sync.SyncSettingsViewModel
 import mihon.feature.sync.SyncSettingsViewModel.Dialog
@@ -44,6 +45,7 @@ internal class SyncStep : OnboardingStep {
         val account = state?.account
 
         LaunchedEffect(account) { isSignedIn = account != null }
+        if (state != null) NotificationRequestAfterSignIn(account)
 
         Column(
             modifier = Modifier.padding(16.dp),
