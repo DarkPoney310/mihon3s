@@ -4,5 +4,5 @@ contact_links:
     url: https://mihon.app/docs/faq/browse/extensions
     about: For extension-related questions/issues
   - name: 🔄 Help with sync
-    url: https://github.com/DarkPoney310/mihon3s/blob/main/docs/sync/supabase-cloud.md
+    url: https://github.com/DarkPoney310/mihon3s/blob/main/docs/help.md
     about: How to set up sync, and what to do when it doesn't work

@@ -15,7 +15,7 @@ sync and **no server of ours in between**.
 [![License: Apache-2.0](https://img.shields.io/github/license/DarkPoney310/mihon3s?label=License&labelColor=10223A&color=4FB3E8)](/LICENSE)
 
 **[Download](#download)** · **[What it adds](#what-mihon3s-adds)** · **[Set up sync](#set-up-sync)** · **[FAQ](#faq)** ·
-**[Changelog](CHANGELOG.md)**
+**[Help](docs/help.md)** · **[Changelog](CHANGELOG.md)**
 
 <br/>
 
@@ -122,7 +122,10 @@ Yes to both. The [guides of Mihon](https://mihon.app/docs/guides/getting-started
 common with it. mihon3s doesn't make or fix any extension.
 </details>
 
-## Contributing
+## Help and contributing
+
+Something doesn't work? See the [help page](docs/help.md), or
+[report a problem](https://github.com/DarkPoney310/mihon3s/issues/new/choose).
 
 [Contributing guide](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md) ·
 [Publishing a release](docs/releases.md)
