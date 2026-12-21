@@ -115,4 +115,24 @@
         <item quantity="many">%1$d mises à jour échouées</item>
         <item quantity="other">%1$d mises à jour échouées</item>
     </plurals>
+    <plurals name="updates_more_chapters">
+        <item quantity="one">%1$d de plus</item>
+        <item quantity="many">%1$d de plus</item>
+        <item quantity="other">%1$d de plus</item>
+    </plurals>
+    <plurals name="restore_status_errors">
+        <item quantity="one">%d erreur</item>
+        <item quantity="many">%d erreurs</item>
+        <item quantity="other">%d erreurs</item>
+    </plurals>
+    <plurals name="restore_status_entries_restored">
+        <item quantity="one">%1$d série restaurée en %2$s</item>
+        <item quantity="many">%1$d séries restaurées en %2$s</item>
+        <item quantity="other">%1$d séries restaurées en %2$s</item>
+    </plurals>
+    <plurals name="sync_missing_extensions_count">
+        <item quantity="one">%d sur vos autres appareils</item>
+        <item quantity="many">%d sur vos autres appareils</item>
+        <item quantity="other">%d sur vos autres appareils</item>
+    </plurals>
 </resources>
