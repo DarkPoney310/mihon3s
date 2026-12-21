@@ -11,6 +11,8 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - `Other` - for technical stuff.
 
 ## [Unreleased]
+### Improved
+- Make the app about half as big to download
 
 ## [v1.0.0] - 2026-12-21
 The first release of mihon3s, made from Mihon as it was in development after its v0.21.3.

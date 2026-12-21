@@ -135,6 +135,8 @@ android {
 
     packaging {
         jniLibs {
+            // Halves the download, for some more space once installed as Android then unpacks them
+            useLegacyPackaging = true
             keepDebugSymbols += listOf(
                 "libandroidx.graphics.path",
                 "libarchive-jni",
